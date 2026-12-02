@@ -13,7 +13,7 @@ GitHub's "Report a vulnerability" (Security tab), not in a public issue.
 
 ## Operating it safely
 
-- Run it from a private repo using GitHub OIDC (see `docs/examples/`). Never from a public repo: run logs are public.
+- Run it from a private repo using GitHub OIDC (see `examples/aws-runner/`). Never from a public repo: run logs are public.
 - Pin the commit you run (`LABAGENT_SHA`) and move the pin by reviewed PR.
 - Use a dedicated AWS account for labs. Use separate read-only and write roles.
 - Never commit rosters, credentials, Terraform state or job/result files. `.gitignore` blocks the common names.

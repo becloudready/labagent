@@ -20,7 +20,7 @@ SENSITIVE = [
 ]
 TRACKED = [
     "examples/job.provision.example.yaml", "examples/config.example.yaml", "examples/rulesets/legacy-cleanup.example.yaml",
-    "docs/examples/oidc-trust-policy.example.json", "labagent/terraform/cohort_iam/.terraform.lock.hcl",
+    "examples/aws-runner/oidc-trust-policy.example.json", "labagent/terraform/cohort_iam/.terraform.lock.hcl",
     "labagent/terraform/state_backend/.terraform.lock.hcl", ".env.example", "labagent/secrets_box.py", "pyproject.toml",
 ]
 

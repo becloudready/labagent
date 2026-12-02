@@ -48,7 +48,7 @@ repo (or the orchestrator) and pass them to the job.
 | 6. Re-audit | step 1 again. Remaining `review` items become new rules, or stay | no |
 
 Locally: `labagent --config lab.yaml run --job job.json --ruleset rules.yaml --output result.json` (each file is JSON or YAML).
-In CI: the same job through the private runner workflow (`docs/examples/runner-workflow.example.yml`); the orchestrator
+In CI: the same job through the private runner workflow (`examples/aws-runner/runner-workflow.example.yml`); the orchestrator
 supplies the ruleset in the job.
 
 ## Supported deleters
