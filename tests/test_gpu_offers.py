@@ -292,3 +292,20 @@ def test_offers_without_a_cloud_and_without_any_key_says_what_to_do(monkeypatch,
     assert cli.main(["compute", "offers", "--gpu", "H100"]) == 2
     err = capsys.readouterr().err
     assert "no cloud has an API key set" in err and "--cloud" in err
+
+
+def test_a_vm_launch_hint_mentions_the_mode_choice():
+    from labagent.compute import cli as ccli
+    src = open(ccli.__file__).read()
+    assert "--mode mig" in src and "--mode whole" in src
+
+
+@pytest.mark.parametrize("name, mode", [("shadeform", "mig"), ("whole-vm", "whole"), ("shared-gpu", "shared")])
+def test_the_three_vm_mode_examples_dry_run_and_set_their_mode(name, mode, tmp_path, monkeypatch):
+    import pathlib
+    import yaml
+    from labagent import cli
+    f = pathlib.Path(__file__).resolve().parent.parent / "examples" / f"launch.{name}.example.yaml"
+    assert yaml.safe_load(f.read_text())["params"]["mode"] == mode
+    monkeypatch.setenv("LABAGENT_HOME", str(tmp_path))
+    assert cli.main(["launch", "-f", str(f), "--dry-run", "--output", str(tmp_path / "out.json")]) == 0

@@ -357,3 +357,13 @@ def test_the_launch_and_destroy_commands_take_verbose(tmp_path, monkeypatch, cap
         with pytest.raises(SystemExit) as e:
             cli.main([cmd, "--help"])
         assert e.value.code == 0 and "--verbose" in capsys.readouterr().out
+
+
+def test_launch_takes_a_mode_flag_and_compute_offers_mentions_it(tmp_path, monkeypatch, capsys):
+    from labagent import cli
+    monkeypatch.setenv("LABAGENT_HOME", str(tmp_path))
+    with pytest.raises(SystemExit) as e:
+        cli.main(["launch", "--help"])
+    assert e.value.code == 0 and "--mode {mig,whole,shared}" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        cli.main(["launch", "gpu-notebooks", "--mode", "everything"])

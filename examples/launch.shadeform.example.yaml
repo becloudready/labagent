@@ -1,4 +1,6 @@
 # One H100 on Shadeform (a marketplace of VMs from many providers), split into 7 MIG slices with one JupyterLab each.
+# The three VM modes: this file (mode: mig), launch.whole-vm.example.yaml (mode: whole, one JupyterLab on the whole VM),
+# and launch.shared-gpu.example.yaml (mode: shared, labs share a GPU with no isolation).
 #
 #   labagent launch  -f examples/launch.shadeform.example.yaml --dry-run     # show the steps, rent nothing
 #   labagent launch  -f examples/launch.shadeform.example.yaml               # BILLED until you destroy it

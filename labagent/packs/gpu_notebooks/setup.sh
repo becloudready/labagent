@@ -21,7 +21,8 @@ lab_containers() { docker ps -aq --filter 'name=^lab-[0-9]+$'; }
 gpu_indexes() { nvidia-smi --query-gpu=index --format=csv,noheader; }
 gpu_uuids() { nvidia-smi --query-gpu=uuid --format=csv,noheader; }
 # What a lab can be given: a MIG slice each, or (mode=shared) a whole GPU that other labs share.
-devices() { if [ "$MODE" = "shared" ]; then gpu_uuids; else slices; fi; }
+# mode=whole: one lab that gets every GPU of the VM ("all"), no slicing.
+devices() { case "$MODE" in whole) echo all ;; shared) gpu_uuids ;; *) slices ;; esac; }
 have_image() { docker image inspect "$1" >/dev/null 2>&1 || docker pull -q "$1" >/dev/null || die "cannot pull $1"; }
 
 wait_gpu() {
@@ -65,13 +66,13 @@ partition() {
   command -v docker >/dev/null || die "docker is not installed on this VM"
   docker info 2>/dev/null | grep -qi nvidia || die "the NVIDIA container runtime is not set up in Docker"
   local g _ have wrong pending
-  if [ "$MODE" = "shared" ]; then
-    # No slicing: every lab gets a whole GPU and they share it. MIG must be off, or a whole GPU is not usable from a container.
+  if [ "$MODE" = "shared" ] || [ "$MODE" = "whole" ]; then
+    # No slicing: shared = every lab gets a whole GPU and they share it; whole = one lab gets all of them. MIG must be off, or a whole GPU is not usable from a container.
     for g in $(gpu_indexes); do
-      [ "$(mig_mode "$g" current)" != "Enabled" ] || die "MIG is on for GPU $g, but mode=shared needs it off: nvidia-smi -i $g -mig 0"
+      [ "$(mig_mode "$g" current)" != "Enabled" ] || die "MIG is on for GPU $g, but mode=$MODE needs it off: nvidia-smi -i $g -mig 0"
     done
     echo "SLICES=0"
-    echo "PROFILE=shared"
+    echo "PROFILE=$MODE"
     echo "GPU_NAME=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1)"
     echo "GPU_COUNT=$(gpu_indexes | wc -l | tr -d ' ')"
     return 0
@@ -172,14 +173,15 @@ RC
 
 labs() {
   [ -s "$CSV" ] || die "missing $CSV"
-  local uuids n cpus mem lab port token idx uuid want have_env
+  local uuids n cpus mem shm lab port token idx uuid want have_env
   mapfile -t uuids < <(devices)
   n=$(( $(wc -l < "$CSV") - 1 ))
   [ "${#uuids[@]}" -gt 0 ] || die "no GPU or MIG slice to give the labs"
-  [ "$MODE" = "shared" ] || [ "${#uuids[@]}" -ge "$n" ] || die "$n labs need $n MIG slices, found ${#uuids[@]}"
+  [ "$MODE" = "shared" ] || [ "$MODE" = "whole" ] || [ "${#uuids[@]}" -ge "$n" ] || die "$n labs need $n MIG slices, found ${#uuids[@]}"
   have_image "$IMAGE"
-  cpus=$(awk -v c="$(nproc)" -v n="$n" 'BEGIN { x = 2 * c / n; if (x < 1) x = 1; printf "%.1f", x }')
+  cpus=$(awk -v c="$(nproc)" -v n="$n" 'BEGIN { x = 2 * c / n; if (x > c) x = c; if (x < 1) x = 1; printf "%.1f", x }')
   mem=$(awk -v n="$n" '/MemTotal/ { x = int($2 / 1048576 * 0.8 / n); if (x < 2) x = 2; print x }' /proc/meminfo)
+  shm=1g; [ "$MODE" != "whole" ] || shm=16g       # one lab on the whole VM trains with data loaders: it needs more shared memory
   idx=0
   while IFS=, read -r lab port token; do
     [ "$lab" = "lab" ] && continue
@@ -194,7 +196,7 @@ labs() {
     fi
     install -d -o 1000 -g 100 "$LABS_DIR/$lab"
     JUPYTER_TOKEN="$token" docker run -d --name "$lab" --runtime=nvidia -e NVIDIA_VISIBLE_DEVICES="$uuid" -e JUPYTER_TOKEN \
-      --cpus "$cpus" --memory "${mem}g" --shm-size 1g --pids-limit 4096 --security-opt no-new-privileges \
+      --cpus "$cpus" --memory "${mem}g" --shm-size "$shm" --pids-limit 4096 --security-opt no-new-privileges \
       -p "127.0.0.1:$port:8888" -v "$LABS_DIR/$lab:/home/jovyan/work" "$IMAGE" \
       start-notebook.py --ServerApp.base_url="/$lab" >/dev/null || die "cannot start $lab"
   done < "$CSV"

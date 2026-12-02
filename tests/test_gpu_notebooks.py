@@ -661,7 +661,7 @@ def test_shared_mode_needs_a_lab_count(home, monkeypatch):
 
 def test_mode_must_be_known(home):
     env = run("launch", FakeShadeform(), params=launch_params(mode="both"))
-    assert env.status == "failed" and "mode must be mig or shared" in json.dumps(env.to_dict())
+    assert env.status == "failed" and "mode must be mig (split into slices), whole" in json.dumps(env.to_dict())
 
 
 def test_shared_mode_starts_the_labs_you_ask_for_and_says_there_is_no_isolation(home, monkeypatch):
@@ -694,3 +694,47 @@ def test_a_vm_in_an_error_state_names_the_datacenter_and_other_offers(home):
     text = json.dumps(env.to_dict())
     assert env.status == "failed" and "reports the VM as 'error'" in text
     assert "massedcompute in desmoines-usa-1" in text and "not yours" in text and "deleted so it stops billing" in text
+
+
+# ---- mode=whole: one JupyterLab on the whole VM, no split ----
+
+def whole_facts(count=1):
+    return f"SLICES=0\nPROFILE=whole\nGPU_NAME=NVIDIA H100 PCIe\nGPU_COUNT={count}\n"
+
+
+def test_whole_mode_starts_one_lab_that_sees_every_gpu_and_does_not_split(home):
+    ssh = FakeSsh(partition=[(0, whole_facts(8), "")], gpu="8 NVIDIA H100 PCIe 81559")
+    logs = []
+    env = run("launch", FakeShadeform(), params=launch_params(mode="whole"), ssh=ssh, log=logs.append)
+    assert env.status == "ok", env.to_dict()
+    assert "MODE='whole'" in next(stdin for cmd, stdin in ssh.calls if "labs.env" in cmd)
+    st = load_state("gpu-notebooks", "t")
+    assert (st["mode"], st["lab_count"], st["gpu_count"], st["profile"]) == ("whole", 1, 8, "whole")
+    text = "\n".join(logs)
+    assert "one JupyterLab on the whole VM: 8 x NVIDIA H100 PCIe" in text and "see every GPU of the VM" in text
+    assert "NO isolation" not in text and "slice" not in text.replace("no slicing", "")
+
+
+def test_whole_mode_rejects_several_labs_and_a_lab_that_sees_too_few_gpus_is_caught(home):
+    api = FakeShadeform()
+    env = run("launch", api, params=launch_params(mode="whole", labs=3))
+    assert env.status == "failed" and "mode=whole is one JupyterLab on the whole VM" in json.dumps(env.to_dict()) and api.creates() == []
+    ssh = FakeSsh(partition=[(0, whole_facts(8), "")], gpu="1 NVIDIA H100 PCIe 81559")
+    env = run("launch", FakeShadeform(), name="u", params=launch_params(mode="whole"), ssh=ssh)
+    assert env.status == "failed" and "expected all 8 GPU(s) of the VM" in json.dumps(env.to_dict())
+
+
+def test_whole_mode_is_allowed_on_a_gpu_without_mig_and_dry_run_names_the_steps(home, monkeypatch):
+    rtx_types(monkeypatch)
+    ssh = FakeSsh(partition=[(0, "SLICES=0\nPROFILE=whole\nGPU_NAME=NVIDIA GeForce RTX 5090\nGPU_COUNT=1\n", "")], gpu="1 NVIDIA GeForce RTX 5090 32607")
+    assert run("launch", FakeShadeform(), params=rtx_params(mode="whole"), ssh=ssh).status == "ok"
+    from labagent.packs.base import run_pack
+    dry = run_pack(GpuNotebooks(), "launch", "t", launch_params(mode="whole"), dry_run=True, services={})
+    titles = json.dumps(dry.to_dict())
+    assert "no MIG: one JupyterLab gets the whole VM" in titles and "sees every GPU" in titles
+
+
+def test_the_installer_script_knows_whole_mode():
+    from labagent.packs.gpu_notebooks.pack import setup_script
+    s = setup_script()
+    assert 'whole) echo all' in s and 'PROFILE=$MODE' in s and 'x > c' in s

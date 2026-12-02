@@ -1,0 +1,20 @@
+# One H100 on Shadeform with ONE JupyterLab on the whole VM: no MIG split, the lab sees every GPU of the machine.
+#
+#   labagent launch  -f examples/launch.whole-vm.example.yaml --dry-run     # show the steps, rent nothing
+#   labagent launch  -f examples/launch.whole-vm.example.yaml               # BILLED until you destroy it
+#   labagent destroy -f examples/launch.whole-vm.example.yaml               # the same file removes what it created
+#
+# Use it for one person or a demo that needs all of the GPU: a bigger model, fine-tuning, multi-GPU training.
+# For a class where each learner has a private slice, see launch.shadeform.example.yaml (mode: mig).
+# One-time: an API key in SHADEFORM_API_KEY, or under [shadeform] in ~/.labagent/credentials.
+# One-time: a key every cloud shares:  labagent compute ssh-key-add --cloud all --name labagent
+description: One JupyterLab on the whole H100 VM (no MIG)
+pack: gpu-notebooks
+name: whole-h100                  # destroy needs the same name
+params:
+  cloud: shadeform
+  instance_type: H100             # H100x8 gives one JupyterLab that sees all eight GPUs
+  location: any                   # the cheapest available H100 on any provider behind Shadeform; or set vendor: and region: to pin one
+  # max_price: 4                  # most you will pay per hour
+  mode: whole                     # no split: ONE lab with every GPU (labs must be left out or 1)
+  ssh_key_file: ${SSH_KEY_FILE:-~/.labagent/keys/labagent_ed25519}

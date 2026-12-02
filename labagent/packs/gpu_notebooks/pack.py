@@ -139,8 +139,9 @@ class GpuNotebooks(Pack):
                                        "yes leaves it running to debug (you pay until you destroy it, or `hours` ends)"),
         Param("hours", 4, "shadeform deletes the VM after this many hours (1 to 72), whatever happens to this tool. lambda and nebius have no such setting: "
                           "there it only sets the planned end shown in the report, and you must run destroy"),
-        Param("mode", "mig", "mig: one hardware-isolated MIG slice per lab (H100, H200, A100). "
-                             "shared: labs share the whole GPU with no isolation, for GPUs without MIG such as the RTX 5090 (needs labs)"),
+        Param("mode", "mig", "mig: split each GPU into hardware-isolated MIG slices, one JupyterLab per slice (H100, H200, A100). "
+                             "whole: no split, ONE JupyterLab that sees every GPU of the VM. "
+                             "shared: several labs share the whole GPU with no isolation, for GPUs without MIG such as the RTX 5090 (needs labs)"),
         Param("mig_profile", "auto", "mig only. MIG slice size. auto = the smallest the GPU offers (1g.10gb on H100 and A100 80GB, 1g.5gb on A100 40GB). "
                                  "Others: 1g.20gb, 2g.20gb, 3g.40gb"),
         Param("labs", 0, "How many labs to start (mig: 0 = one per slice. shared: required, spread over the GPUs). At most 99)"),
@@ -153,7 +154,7 @@ class GpuNotebooks(Pack):
                                        "and a job with a public key returns the tokens sealed). The console always sets no"),
         Param("login_sudo", True, "Give login_user sudo and docker. WARNING: that is root, so one student can read every lab's token and stop other labs"),
     ]
-    output_keys = ("cloud", "host_name", "host_id", "vendor", "region", "ip", "ssh_user", "ssh_port", "hourly_cents", "expires_utc", "gpu", "mode", "profile", "slices",
+    output_keys = ("cloud", "host_name", "host_id", "vendor", "region", "ip", "ssh_user", "ssh_port", "hourly_cents", "expires_utc", "gpu", "gpu_count", "mode", "profile", "slices",
                    "domain", "base_url", "credentials_file", "public_ok", "hostname", "login_user", "login_file",
                    "ssh_key_id", "ssh_key_name", "ssh_key_fingerprint", "ssh_key_verified", "auto_delete")
 
@@ -183,8 +184,8 @@ class GpuNotebooks(Pack):
 
     def _check_lab_params(self, ctx: PackContext) -> int:
         p = ctx.params
-        if p["mode"] not in ("mig", "shared"):
-            raise PackError("mode must be mig or shared")
+        if p["mode"] not in ("mig", "shared", "whole"):
+            raise PackError("mode must be mig (split into slices), whole (one JupyterLab on the whole VM) or shared")
         if p["location"] and p["location"] not in providers.LOCATIONS:
             raise PackError(f"location must be one of: {', '.join(providers.LOCATIONS)}")
         if not re.fullmatch(r"[0-9a-z.+]+", str(p["mig_profile"])):
@@ -214,6 +215,10 @@ class GpuNotebooks(Pack):
             raise PackError("labs must be a whole number")
         if not 0 <= n <= MAX_LABS:
             raise PackError(f"labs must be between 0 and {MAX_LABS}")
+        if p["mode"] == "whole":
+            if n > 1:
+                raise PackError("mode=whole is one JupyterLab on the whole VM, so labs must be 1 or left out. For several labs use mode=mig (slices) or mode=shared")
+            return 1
         if p["mode"] == "shared" and n < 1:
             raise PackError("mode=shared needs labs=N: how many labs share the GPU. Each one sees all of its memory, so keep it small, e.g. 4")
         return n
@@ -361,15 +366,18 @@ class GpuNotebooks(Pack):
 
     # ---- launch ----
     def deploy_steps(self, ctx: PackContext) -> List[Step]:
-        shared = ctx.params.get("mode") == "shared"
+        shared, whole = ctx.params.get("mode") == "shared", ctx.params.get("mode") == "whole"
         return [Step("preflight", "Check the offer (read only, nothing is created)", self._preflight, check=lambda c: bool(c.state.get("host_id"))),
                 Step("host", "Create the GPU VM and wait until it is active", self._host, check=self._host_ready),
-                Step("setup", "Install the lab installer on the VM (no MIG: the labs will share the GPU)" if shared
+                Step("setup", "Install the lab installer on the VM (no MIG: one JupyterLab gets the whole VM)" if whole
+                     else "Install the lab installer on the VM (no MIG: the labs will share the GPU)" if shared
                      else "Install the lab installer on the VM and split the GPUs into MIG slices", self._setup),
                 Step("access", "Set the host name and create the shared login user", self._access),
-                Step("labs", "Start the JupyterLab containers, and the HTTPS front door" if shared
+                Step("labs", "Start the JupyterLab container with every GPU, and the HTTPS front door" if whole
+                     else "Start the JupyterLab containers, and the HTTPS front door" if shared
                      else "Start one JupyterLab container per slice, and the HTTPS front door", self._labs),
-                Step("verify", "Check every lab: it answers, needs its token, and sees the GPU" if shared
+                Step("verify", "Check the lab: it answers, needs its token, and sees every GPU" if whole
+                     else "Check every lab: it answers, needs its token, and sees the GPU" if shared
                      else "Check every lab: it answers, needs its token, and sees only its own slice", self._verify),
                 Step("report", "Print the URL and login of every lab", self._report)]
 
@@ -543,7 +551,10 @@ class GpuNotebooks(Pack):
         out = self._partition(ctx, runner)
         facts = dict(l.split("=", 1) for l in out.splitlines() if re.fullmatch(r"[A-Z_]+=.*", l))
         slices = int(facts.get("SLICES", "0"))
-        if p["mode"] == "shared":
+        if p["mode"] == "whole":
+            count = 1
+            ctx.log(f"  one JupyterLab on the whole VM: {facts.get('GPU_COUNT', '?')} x {facts.get('GPU_NAME', 'GPU')}, no MIG")
+        elif p["mode"] == "shared":
             count = wanted
             ctx.log(f"  {count} labs sharing {facts.get('GPU_COUNT', '?')} x {facts.get('GPU_NAME', 'GPU')}, no isolation between them")
         else:
@@ -551,7 +562,7 @@ class GpuNotebooks(Pack):
                 raise PackError("the VM reports no MIG slices")
             count = min(slices, wanted or MAX_LABS, MAX_LABS)
             ctx.log(f"  {slices} slices of {facts.get('PROFILE')} on {facts.get('GPU_COUNT', '?')} x {facts.get('GPU_NAME', 'GPU')}: starting {count} labs")
-        return {"slices": slices, "lab_count": count, "gpu": facts.get("GPU_NAME", ""), "mode": p["mode"],
+        return {"slices": slices, "lab_count": count, "gpu": facts.get("GPU_NAME", ""), "gpu_count": int(facts.get("GPU_COUNT", "1") or 1), "mode": p["mode"],
                 "profile": facts.get("PROFILE", p["mig_profile"]),
                 "domain": domain, "remote_home": home, "hostname": hostname}
 
@@ -640,11 +651,14 @@ class GpuNotebooks(Pack):
                 bad.append(f"{n}: answers WITHOUT its token")
             elif tok != "200":
                 bad.append(f"{n}: its own token is refused (HTTP {tok})")
+            elif st.get("mode") == "whole":
+                if not gpu.startswith(f"{st.get('gpu_count') or 1} "):
+                    bad.append(f"{n}: sees '{gpu[:60]}', expected all {st.get('gpu_count') or 1} GPU(s) of the VM")
             elif not gpu.startswith("1 "):
                 bad.append(f"{n}: sees '{gpu[:60]}', expected exactly one GPU" + (" slice" if st.get("mode") != "shared" else ""))
         if bad:
             raise PackError("; ".join(bad)[:500] + ". On the VM: sudo docker logs <lab>")
-        sees = "the GPU they share" if st.get("mode") == "shared" else "one slice each"
+        sees = "every GPU of the VM" if st.get("mode") == "whole" else "the GPU they share" if st.get("mode") == "shared" else "one slice each"
         ctx.log(f"  all {len(st['labs'])} labs answer, need their token, and see {sees}")
         return {"public_ok": self._public(ctx)}
 
@@ -695,7 +709,9 @@ class GpuNotebooks(Pack):
             self._report_card(ctx, rows, pw)
             return {"ready": True}
         ctx.log("")
-        if st.get("mode") == "shared":
+        if st.get("mode") == "whole":
+            ctx.log(f"GPU lab ready: one JupyterLab on the whole VM, {st.get('gpu_count') or 1} x {st.get('gpu') or 'GPU'}, no MIG")
+        elif st.get("mode") == "shared":
             ctx.log(f"GPU labs ready: {len(rows)} x JupyterLab sharing {st.get('gpu') or 'the GPU'}. NO isolation: every lab can use all of the GPU's memory")
         else:
             ctx.log(f"GPU labs ready: {len(rows)} x JupyterLab, one Docker container per {st['profile']} slice of {st.get('gpu') or 'the GPU'}")
@@ -726,7 +742,8 @@ class GpuNotebooks(Pack):
         shared = st.get("mode") == "shared"
         times = ui.sym["times"]
         gpu = st.get("gpu") or "the GPU"
-        what = f"sharing {gpu}" if shared else f"one per {st['profile']} slice of {gpu}"
+        what = (f"on the whole VM: {st.get('gpu_count') or 1} {times} {gpu}, no MIG" if st.get("mode") == "whole"
+                else f"sharing {gpu}" if shared else f"one per {st['profile']} slice of {gpu}")
         price = f"  {ui.sym['dot']}  ${st['hourly_cents'] / 100:.2f}/h" if st.get("hourly_cents") else ""
         when = st.get("expires_utc") or f"in {p['hours']} h"
         lines = [s(f"{len(rows)} {times} JupyterLab", "bold") + "  " + what, ""]
