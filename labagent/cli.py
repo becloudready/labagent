@@ -75,7 +75,7 @@ def _packs_main(args) -> int:
             return 2
         explicit = {**spec["params"], **dict(kv.split("=", 1) for kv in args.param)}    # flags win over the file
         ttl_minutes = None
-        explicit.update({k: getattr(args, k) for k in ("cloud", "gpu", "ttl") if getattr(args, k, None)})   # first-class flags win over --param
+        explicit.update({k: getattr(args, k) for k in ("cloud", "gpu", "ttl", "mode") if getattr(args, k, None)})   # first-class flags win over --param
         if "ttl" in explicit:
             from . import instances
             ttl_minutes = instances.parse_ttl(explicit["ttl"])
@@ -259,6 +259,8 @@ def main(argv=None) -> int:
         if verb == "launch":
             lp.add_argument("--cloud", metavar="PROVIDER", help="Cloud to use, e.g. runpod, lambda, shadeform. Same as --param cloud=...; wins over it")
             lp.add_argument("--gpu", metavar="MODEL", help="GPU shape, e.g. H100 or H100x8. Becomes the pack's instance_type; wins over --param")
+            lp.add_argument("--mode", choices=("mig", "whole", "shared"), help="gpu-notebooks on a VM: mig = split each GPU into slices, one JupyterLab per slice (default); "
+                                                                                 "whole = no split, one JupyterLab on the whole VM; shared = several labs share a GPU with no isolation. Same as --param mode=...")
             lp.add_argument("--ttl", metavar="DURATION", help="Planned lifetime, e.g. 90m, 2h, 1d. Becomes the pack's hours (rounded up). Only shadeform deletes "
                                                               "the machine at that time: elsewhere it is a planned end and you must run destroy")
         lp.add_argument("--param", action="append", default=[], metavar="KEY=VALUE", help="Pack parameter, repeatable")

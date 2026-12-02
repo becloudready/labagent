@@ -292,3 +292,9 @@ def test_offers_without_a_cloud_and_without_any_key_says_what_to_do(monkeypatch,
     assert cli.main(["compute", "offers", "--gpu", "H100"]) == 2
     err = capsys.readouterr().err
     assert "no cloud has an API key set" in err and "--cloud" in err
+
+
+def test_a_vm_launch_hint_mentions_the_mode_choice():
+    from labagent.compute import cli as ccli
+    src = open(ccli.__file__).read()
+    assert "--mode mig" in src and "--mode whole" in src

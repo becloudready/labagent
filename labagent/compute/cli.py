@@ -155,6 +155,7 @@ def offers_text(cloud: str, offers: List[Offer], total: int, show_all: bool, s: 
         else:
             lines.append(f"\nNext, for the first available row (pick an os above; ssh_key_id from `{keys}`):\n  "
                          + s(f"labagent launch gpu-notebooks --name <name> {flags} --param os=<image> --param ssh_key_id=<id>", "cyan"))
+            lines.append("A VM can be split into MIG slices, one JupyterLab each (the default, --mode mig), or give one JupyterLab the whole VM: add --mode whole.")
     lines.append(s("LABS = MIG slices at the smallest size, an estimate; - means unknown. Capacity changes within minutes.", "gray"))
     return "\n".join(lines)
 

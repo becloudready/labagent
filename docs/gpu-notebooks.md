@@ -35,6 +35,22 @@ labagent compute ssh-keys --cloud shadeform
 
 `LABS` is the number of smallest MIG slices (7 per GPU on H100, H200 and A100), so an 8-GPU box shows 56. It is an estimate, and `-` means unknown or no MIG: an RTX 5090 shows `-` because there you choose `labs` yourself (`mode=shared`). Your `mig_profile` must exist on that GPU: `nvidia-smi mig -lgip` on the VM lists them.
 
+## Split into slices, or one JupyterLab on the whole VM
+
+On a VM (`gpu-notebooks`) pick how the GPUs are used with `--mode` (the same as `--param mode=...`):
+
+| `--mode` | What you get | Use it for |
+|----------|--------------|-----------|
+| `mig` (default) | Each GPU is split into hardware-isolated MIG slices, one JupyterLab per slice (7 per H100) | A class: every learner has a private slice |
+| `whole` | No split: **one JupyterLab that sees every GPU of the VM** (one H100, or all 8 of an 8-GPU box), and a larger shared memory for data loaders | One person or demo that needs the full GPU, a bigger model, multi-GPU training |
+| `shared` | Several labs share a GPU with no isolation (GPUs without MIG, such as the RTX 5090) | Small groups on a card that cannot be split |
+
+```bash
+labagent launch gpu-notebooks --name solo --cloud shadeform --gpu H100 --mode whole --param vendor=<vendor> --param region=<region>
+```
+
+`whole` is always one lab: `labs` must be left out or 1. MIG is left off (a VM that has it on is refused), and it works on GPUs without MIG too. `compute offers` prints this choice under each VM launch hint. Containers (RunPod, Nebius Devlab) are always one JupyterLab on the whole GPU, see below. Not yet run on a real VM: the `whole` mode is covered by tests with a fake VM only.
+
 ## The SSH key
 
 The launch logs in to the new VM with an SSH key, so the cloud account must hold the public half of a private file you have. **One key serves every cloud**: you keep one private file, and each cloud gets its public half under whatever id it likes.
