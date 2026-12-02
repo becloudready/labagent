@@ -86,4 +86,3 @@ ct.*
 # --- Tracked examples (must stay after the patterns above) ----------------
 !examples/**/*.json
 !examples/**/*.yaml
-!docs/examples/*.json

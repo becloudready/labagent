@@ -45,7 +45,7 @@ CloudFront: create one distribution tagged as above, plan, apply, expect `pendin
 
 ## Stage B: runner repo with a stand-in orchestrator. About half a day, needs lms-new L1 to L3.
 
-Prerequisites: private `labagent-runner` repo with `lab-job.yml` from `docs/examples/`, `config/lab.json`, the four repo variables; AWS OIDC provider and the two roles (trust policy pinned to repo and `main`); lms-new dev worker with the job and callback endpoints, the RSA private key, and a GitHub token limited to the runner repo.
+Prerequisites: private `labagent-runner` repo with `lab-job.yml` from `examples/aws-runner/`, `config/lab.json`, the four repo variables; AWS OIDC provider and the two roles (trust policy pinned to repo and `main`); lms-new dev worker with the job and callback endpoints, the RSA private key, and a GitHub token limited to the runner repo.
 
 | # | Check | Expected |
 |---|---|---|
