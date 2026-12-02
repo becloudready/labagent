@@ -1,0 +1,21 @@
+# One RTX 5090 on Shadeform shared by 4 JupyterLabs. A 5090 has no MIG, so the labs share the card with NO isolation.
+#
+#   labagent launch  -f examples/launch.shared-gpu.example.yaml --dry-run     # show the steps, rent nothing
+#   labagent launch  -f examples/launch.shared-gpu.example.yaml               # BILLED until you destroy it
+#   labagent destroy -f examples/launch.shared-gpu.example.yaml               # the same file removes what it created
+#
+# One learner who loads a large model can make the others run out of GPU memory: keep labs small, and use mode: mig
+# (launch.shadeform.example.yaml) on an H100, H200 or A100 when learners must not affect each other.
+# One-time: an API key in SHADEFORM_API_KEY, or under [shadeform] in ~/.labagent/credentials.
+# One-time: a key every cloud shares:  labagent compute ssh-key-add --cloud all --name labagent
+description: 4 JupyterLabs sharing one RTX 5090 (no isolation)
+pack: gpu-notebooks
+name: shared-5090                 # destroy needs the same name
+params:
+  cloud: shadeform
+  instance_type: RTX5090
+  location: any                   # the cheapest available RTX 5090; or set vendor: and region: to pin one
+  # max_price: 1                  # most you will pay per hour
+  mode: shared                    # several labs on one GPU, no split and no isolation
+  labs: 4                         # required in shared mode: about 8 GB each on a 32 GB card if everyone behaves
+  ssh_key_file: ${SSH_KEY_FILE:-~/.labagent/keys/labagent_ed25519}
