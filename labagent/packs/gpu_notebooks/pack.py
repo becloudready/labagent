@@ -35,6 +35,9 @@ WAIT_S = 1200            # first boot of a GPU VM, including provider-side provi
 WAIT_SSH_S = 300
 WAIT_PUBLIC_S = 240      # certificate issuance for the HTTPS name
 POLL_S = 10
+SSH_RETRIES = 18         # about 3 minutes of dropped ssh connections before a remote step fails
+SSH_DROPPED = ("connection closed", "connection reset", "connection refused", "connection timed out",
+               "kex_exchange_identification", "broken pipe")
 MAX_LABS = 99            # lab names are lab-01 .. lab-99
 REBOOT_RC = 75           # the VM script: MIG is on but needs a reboot to take effect (A100)
 REBOOT_WAIT_S = 600
@@ -322,11 +325,27 @@ class GpuNotebooks(Pack):
         return text
 
     def _failure(self, ctx: PackContext, what: str, out: str, err: str) -> PackError:
-        lines = [l for l in (err or "").splitlines() if l.startswith("ERROR:")] or (err or out or "").strip().splitlines()[-3:]
+        err_lines = [l.strip() for l in (err or "").splitlines() if l.strip()]
+        errors = [l for l in err_lines if l.startswith("ERROR:")]
+        if errors:
+            # the script's own message first, then what the failing command printed just before it
+            # (e.g. Docker's "Error response from daemon: ..."), which says why
+            first = err_lines.index(errors[0])
+            lines = errors + err_lines[max(0, first - 2):first]
+        else:
+            lines = (err or out or "").strip().splitlines()[-3:]
         return PackError(self._scrub(ctx, f"{what} failed on the VM: {' | '.join(lines)[:400]}"))
 
     def _remote(self, ctx: PackContext, runner, command: str, what: str, stdin: Optional[str] = None, timeout: int = 900) -> str:
-        rc, out, err = runner.run(command, stdin=stdin, timeout=timeout)
+        sleep = ctx.services.get("sleep", time.sleep)
+        for attempt in range(SSH_RETRIES + 1):
+            rc, out, err = runner.run(command, stdin=stdin, timeout=timeout)
+            # a fresh VM can restart sshd (cloud-init, first-boot setup) right after the first login:
+            # ssh then exits 255 before the command ran. The VM scripts are idempotent, so try again.
+            if rc != 255 or not any(s in (err or "").lower() for s in SSH_DROPPED) or attempt == SSH_RETRIES:
+                break
+            ctx.log(f"  ssh lost the connection while {what}: trying again in {POLL_S} s")
+            sleep(POLL_S)
         if rc != 0:
             raise self._failure(ctx, what, out, err)
         return out

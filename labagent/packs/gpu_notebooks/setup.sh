@@ -25,6 +25,19 @@ gpu_uuids() { nvidia-smi --query-gpu=uuid --format=csv,noheader; }
 devices() { case "$MODE" in whole) echo all ;; shared) gpu_uuids ;; *) slices ;; esac; }
 have_image() { docker image inspect "$1" >/dev/null 2>&1 || docker pull -q "$1" >/dev/null || die "cannot pull $1"; }
 
+# The labs run with `docker run --runtime=nvidia`, so Docker needs a runtime of exactly that name. Some images (Lambda Stack)
+# ship the NVIDIA Container Toolkit, so `--gpus` works, but never register the runtime: register it once and restart Docker.
+has_nvidia_runtime() { docker info --format '{{range $k, $v := .Runtimes}}{{$k}} {{end}}' 2>/dev/null | tr ' ' '\n' | grep -qx nvidia; }
+nvidia_runtime() {
+  has_nvidia_runtime && return 0
+  command -v nvidia-ctk >/dev/null ||
+    die "Docker has no 'nvidia' runtime and the NVIDIA Container Toolkit (nvidia-ctk) is not installed on this VM"
+  nvidia-ctk runtime configure --runtime=docker >/dev/null 2>&1 || die "nvidia-ctk could not add the 'nvidia' runtime to Docker"
+  systemctl restart docker || die "cannot restart Docker after adding the 'nvidia' runtime"
+  has_nvidia_runtime || die "Docker still has no 'nvidia' runtime after nvidia-ctk added it"
+  echo "NVIDIA_RUNTIME=added"
+}
+
 wait_gpu() {
   local _
   for _ in $(seq 1 60); do nvidia-smi -L >/dev/null 2>&1 && return 0; sleep 2; done
@@ -64,7 +77,7 @@ resolve_profile() {
 partition() {
   wait_gpu
   command -v docker >/dev/null || die "docker is not installed on this VM"
-  docker info 2>/dev/null | grep -qi nvidia || die "the NVIDIA container runtime is not set up in Docker"
+  nvidia_runtime
   local g _ have wrong pending
   if [ "$MODE" = "shared" ] || [ "$MODE" = "whole" ]; then
     # No slicing: shared = every lab gets a whole GPU and they share it; whole = one lab gets all of them. MIG must be off, or a whole GPU is not usable from a container.

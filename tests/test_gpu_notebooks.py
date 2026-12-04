@@ -102,8 +102,11 @@ def launch_params(**kw):
 class FakeSsh:
     """Stands in for the VM: answers the few commands the pack sends, and remembers every command and its stdin."""
 
-    def __init__(self, down_for=0, slices=7, anon=403, gpu="1 NVIDIA H100 PCIe MIG 1g.10gb 9984", fail=None, partition=None):
+    def __init__(self, down_for=0, slices=7, anon=403, gpu="1 NVIDIA H100 PCIe MIG 1g.10gb 9984", fail=None, partition=None,
+                 fail_err="ERROR: cannot pull the image\n", drop=None):
         self.calls, self.csv, self.down_for, self.slices, self.anon, self.gpu, self.fail = [], None, down_for, slices, anon, gpu, fail
+        self.fail_err = fail_err
+        self.drop = dict(drop or {})                # command -> how many times sshd closes the connection before it runs
         self.args = None
         self.partition = list(partition or [])      # scripted answers of `partition`, in order; the last one repeats. Default: the H100 facts
         self.boot_id, self.down_after_reboot = "boot-1", 0
@@ -119,8 +122,11 @@ class FakeSsh:
                 self.down_for -= 1
                 return 255, "", "ssh: connect to host: Connection refused"
             return 0, "", ""
+        if self.drop.get(command, 0) > 0:
+            self.drop[command] -= 1
+            return 255, "", "Connection closed by 192.0.2.10 port 22\r\n"
         if self.fail and command.endswith(self.fail):
-            return 1, "", "ERROR: cannot pull the image\n"
+            return 1, "", self.fail_err
         if command == "echo $HOME":
             return 0, "/home/shadeform\n", ""
         if "credentials.csv" in command and stdin:
@@ -408,6 +414,25 @@ def test_a_remote_failure_shows_the_scripts_own_message_without_any_token(home):
     text = json.dumps(env.to_dict())
     assert env.status == "failed" and "cannot pull the image" in text and "starting the lab containers" in text
     assert not any(t in text for t in tokens_in(ssh))
+
+
+def test_sshd_closing_the_connection_right_after_the_first_login_is_retried(home):
+    logs = []
+    env = run("launch", FakeShadeform(), ssh=FakeSsh(drop={"echo $HOME": 3}), log=logs.append)
+    assert env.status == "ok" and "ssh lost the connection" in "\n".join(logs)
+
+
+def test_sshd_that_keeps_closing_the_connection_still_fails(home):
+    env = run("launch", FakeShadeform(), ssh=FakeSsh(drop={"echo $HOME": 10 ** 6}))
+    text = json.dumps(env.to_dict())
+    assert env.status == "failed" and "reading the home directory failed" in text and "Connection closed" in text
+
+
+def test_a_failed_lab_shows_dockers_own_reason(home):
+    err = "docker: Error response from daemon: unknown or invalid runtime name: nvidia.\nERROR: cannot start lab-01\n"
+    env = run("launch", FakeShadeform(), ssh=FakeSsh(fail="start-labs.sh labs", fail_err=err))
+    text = json.dumps(env.to_dict())
+    assert env.status == "failed" and "cannot start lab-01" in text and "invalid runtime name: nvidia" in text
 
 
 @pytest.mark.parametrize("kw,why", [({"anon": 200}, "WITHOUT its token"), ({"gpu": "2 NVIDIA H100 PCIe 81559"}, "exactly one GPU slice")])
