@@ -98,8 +98,22 @@ else:
 
 DOCKER = r'''#!/bin/sh
 case "$1" in
-  info) echo " Runtimes: io.containerd.runc.v2 nvidia runc" ;;
+  info) cat "$(dirname "$0")/runtimes" ;;
 esac
+exit 0
+'''
+
+# `nvidia-ctk runtime configure --runtime=docker` registers the runtime; Docker sees it once it restarts
+NVIDIA_CTK = r'''#!/bin/sh
+echo "$*" >> "$(dirname "$0")/ctk.log"
+[ "$*" = "runtime configure --runtime=docker" ] && touch "$(dirname "$0")/pending-nvidia"
+exit 0
+'''
+
+SYSTEMCTL = r'''#!/bin/sh
+d="$(dirname "$0")"
+echo "$*" >> "$d/systemctl.log"
+[ "$*" = "restart docker" ] && [ -e "$d/pending-nvidia" ] && echo "io.containerd.runc.v2 nvidia runc" > "$d/runtimes"
 exit 0
 '''
 
@@ -114,13 +128,18 @@ NAMES = {"H100-80": "NVIDIA H100 PCIe", "A100-40": "NVIDIA A100-SXM4-40GB", "A10
 class Box:
     """A fake GPU machine: stubs on PATH, state in a file."""
 
-    def __init__(self, tmp: Path, model: str, gpus: int = 1, needs_reset: bool = False, reset_works: bool = True, mig_on: bool = False):
+    def __init__(self, tmp: Path, model: str, gpus: int = 1, needs_reset: bool = False, reset_works: bool = True, mig_on: bool = False,
+                 nvidia_runtime: bool = True, ctk: bool = True):
         self.bin = tmp / "bin"
         self.bin.mkdir()
         (self.bin / "nvidia-smi").write_text(NVIDIA_SMI.replace("__PY__", sys.executable))
         (self.bin / "docker").write_text(DOCKER)
+        (self.bin / "systemctl").write_text(SYSTEMCTL)
+        if ctk:
+            (self.bin / "nvidia-ctk").write_text(NVIDIA_CTK)
         for f in self.bin.iterdir():
             f.chmod(0o755)
+        (self.bin / "runtimes").write_text("io.containerd.runc.v2 nvidia runc\n" if nvidia_runtime else "io.containerd.runc.v2 runc\n")
         self.state_file = tmp / "gpus.json"
         capable = model != "RTX5090"
         self.state_file.write_text(json.dumps({
@@ -192,6 +211,30 @@ def test_running_again_keeps_the_slices_and_a_new_profile_replaces_them(box):
     assert slice_ids() == first                                                 # nothing was recreated
     r = b.run(PROFILE="3g.40gb")
     assert r.facts["SLICES"] == "2" and not first & slice_ids()                 # a different size replaces them
+
+
+# ---- Docker's nvidia runtime (Lambda Stack ships the toolkit but does not register the runtime) --------------------------
+
+def test_a_registered_nvidia_runtime_is_left_alone(box):
+    b = box("H100-80")
+    r = b.run()
+    assert r.returncode == 0, r.stderr
+    assert "NVIDIA_RUNTIME" not in r.facts and not (b.bin / "systemctl.log").exists() and not (b.bin / "ctk.log").exists()
+
+
+def test_a_missing_nvidia_runtime_is_registered_and_docker_restarted(box):
+    b = box("A100-80", nvidia_runtime=False)
+    r = b.run()
+    assert r.returncode == 0, r.stderr
+    assert r.facts["NVIDIA_RUNTIME"] == "added" and r.facts["SLICES"] == "7"
+    assert (b.bin / "ctk.log").read_text() == "runtime configure --runtime=docker\n"
+    assert (b.bin / "systemctl.log").read_text() == "restart docker\n"
+    assert b.run().facts.get("NVIDIA_RUNTIME") is None                       # a rerun has nothing to add
+
+
+def test_no_nvidia_runtime_and_no_toolkit_is_a_plain_error(box):
+    r = box("H100-80", nvidia_runtime=False, ctk=False).run()
+    assert r.returncode != 0 and "no 'nvidia' runtime" in r.stderr and "nvidia-ctk" in r.stderr
 
 
 # ---- A100: MIG turns on only after a reset or a reboot ------------------------------------------------------------------
