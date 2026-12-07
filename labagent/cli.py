@@ -58,7 +58,8 @@ def _packs_main(args) -> int:
         return 0
     from . import spec as spec_mod
     try:
-        spec = spec_mod.load(args.file) if args.file else {"pack": None, "name": None, "params": {}}
+        spec = spec_mod.load(args.file) if args.file else {"pack": None, "name": None, "class": None, "params": {}}
+        class_name = spec_mod.class_name(getattr(args, "class_name", None), "--class") or spec.get("class")          # the flag wins over the file
         token = args.pack or spec["pack"]
         if not token:
             print("error: give a pack name, or a launch file with -f", file=sys.stderr)
@@ -115,7 +116,7 @@ def _packs_main(args) -> int:
     finally:
         console.close()
     if not args.dry_run:
-        _remember(args.cmd, pack, name, given, ttl_minutes, env)
+        _remember(args.cmd, pack, name, given, ttl_minutes, env, class_name)
     output = args.output
     if output is None and (args.json or not (pretty and sys.stdout.isatty())):
         output = "-"                    # a pipe, a file or --json gets the result document, exactly as before
@@ -126,13 +127,13 @@ def _packs_main(args) -> int:
     return env.exit_code
 
 
-def _remember(action: str, pack, name: str, given, ttl_minutes, env) -> None:
+def _remember(action: str, pack, name: str, given, ttl_minutes, env, class_name=None) -> None:
     """Keep instances.json in step with the run. Never fails a launch or a destroy: it is only a shortcut."""
     from . import instances
     from .packs.base import state_path
     try:
         if action == "launch" and (env.status == "ok" or state_path(pack.id, name).exists()):
-            instances.record(name, pack.id, given, ttl_minutes)
+            instances.record(name, pack.id, given, ttl_minutes, class_name=class_name)
         elif action == "destroy" and env.status == "ok":
             instances.forget(name)
     except (OSError, instances.InstanceError) as e:
@@ -259,6 +260,8 @@ def main(argv=None) -> int:
         lp.add_argument("-f", "--file", metavar="FILE", help="YAML launch file with pack, name and params. Flags on the command line override it")
         lp.add_argument("--name", help="Instance name (state key and resource suffix); defaults to the pack's own default")
         if verb == "launch":
+            lp.add_argument("--class", dest="class_name", metavar="NAME", help="The class this is for, e.g. \"Fall workshop\". Only recorded (status --json, instances.json), "
+                            "for a console that attaches the machine to the class of that name. Same as class: in a launch file; wins over it")
             lp.add_argument("--cloud", metavar="PROVIDER", help="Cloud to use, e.g. runpod, lambda, shadeform. Same as --param cloud=...; wins over it")
             lp.add_argument("--gpu", metavar="MODEL", help="GPU shape, e.g. H100 or H100x8. Becomes the pack's instance_type; wins over --param")
             lp.add_argument("--mode", choices=("mig", "whole", "shared"), help="gpu-notebooks on a VM: mig = split each GPU into slices, one JupyterLab per slice (default); "

@@ -168,3 +168,28 @@ def test_the_alias_takes_the_new_flags_in_a_dry_run(capsys):
     assert cli.main(["launch", "text-to-sql-h100", "--name", "q", "--cloud", "runpod", "--gpu", "H100", "--ttl", "2h", "--dry-run", "--output", "-"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["command"] == "launch:gpu-notebooks-container" and out["status"] == "ok"
+
+
+def test_a_class_is_recorded_from_the_flag_or_the_file_and_kept_when_a_rerun_does_not_say(home, capsys):
+    f = home / "lab.yaml"
+    f.write_text('pack: fake-box\nname: demo3\nclass: "Fall workshop: day 1"\n', encoding="utf-8")
+    assert run("launch", "-f", str(f)) == 0
+    assert instances.get("demo3")["class"] == "Fall workshop: day 1"
+    assert run("launch", "fake-box", "--name", "demo3") == 0                               # a rerun that names no class keeps it
+    assert instances.get("demo3")["class"] == "Fall workshop: day 1"
+    assert run("launch", "-f", str(f), "--class", "Evening group") == 0                    # the flag wins over the file
+    assert instances.get("demo3")["class"] == "Evening group"
+    assert [r["class"] for r in instances.rows() if r["name"] == "demo3"] == ["Evening group"]
+    assert run("launch", "fake-box", "--name", "plain") == 0
+    assert "class" not in instances.get("plain")                                           # nothing is written when there is none
+    assert SEEN[0][1].get("class") is None                                                 # it never becomes a pack parameter
+    assert run("destroy", "-f", str(f)) == 0 and instances.get("demo3") is None            # the same file still destroys
+
+
+@pytest.mark.parametrize("text", ["x" * 81, "two\nlines"])
+def test_a_class_that_is_too_long_or_not_one_line_is_refused(home, capsys, text):
+    f = home / "lab.yaml"
+    f.write_text("pack: fake-box\nname: demo4\nclass: " + json.dumps(text) + "\n", encoding="utf-8")
+    assert run("launch", "-f", str(f)) == 2 and "class" in capsys.readouterr().err
+    assert instances.get("demo4") is None
+    assert run("launch", "fake-box", "--name", "demo4", "--class", "y" * 81) == 2

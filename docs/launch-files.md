@@ -26,6 +26,7 @@ labagent launch  -f hackathon.yaml --param hours=2 --name quick-test      # flag
 | `pack` | Pack id or alias. Optional if you give it on the command line. If both are given they must be the same pack |
 | `name` | The instance name (state key, resource names). Default: `--name`, else the pack's own default |
 | `params` | Pack parameters, the same names as `--param`. `labagent packs --json` lists them |
+| `class` | Optional. The class this machine is for, e.g. `class: "Fall workshop"`. labagent only records it (`labagent status --json`, `~/.labagent/instances.json`); a console that reads that record can attach the machine to the class of that name. `--class` on the command line wins. Up to 80 characters, one line |
 | `description` | Free text for people. Ignored |
 
 Any other top-level key is an error, so a typo such as `param:` is caught instead of silently ignored. A misspelled parameter name is caught the same way as on the command line.
