@@ -46,7 +46,7 @@ def write(tmp, text, name="labs.yaml"):
 def test_values_become_the_strings_the_command_line_would_give(tmp_path):
     f = write(tmp_path, "pack: hello\nname: demo\nparams:\n  hours: 6\n  who: lab\n  apply: true\n  vms: [a, b, 3]\n  skipped:\n  day: 2026-11-13\n")
     s = spec.load(f)
-    assert s == {"pack": "hello", "name": "demo", "params": {"hours": "6", "who": "lab", "apply": "true", "vms": "a,b,3", "day": "2026-11-13"}}
+    assert s == {"pack": "hello", "name": "demo", "class": None, "params": {"hours": "6", "who": "lab", "apply": "true", "vms": "a,b,3", "day": "2026-11-13"}}
 
 
 def test_yes_and_no_stay_text_so_apply_yes_means_what_the_flag_means(tmp_path):
