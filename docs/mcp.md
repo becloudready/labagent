@@ -55,7 +55,7 @@ Off until you allow their group:
 `stop_job` appears as soon as any group is on: it interrupts a background job the way Ctrl-C would (an interrupted launch deletes what it rented).
 
 `launch`, `plan_launch` and `destroy` take a pack and a name, or a launch file (`file`, see [launch-files.md](launch-files.md)); `destroy` also takes
-a name alone. `class` names the class a machine is for.
+a name alone. `cohort` names the cohort a machine is for.
 
 ## Turning groups on
 

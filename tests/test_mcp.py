@@ -210,17 +210,17 @@ def test_allow_rejects_an_unknown_tool_name():
     assert p.returncode == 2 and "launch, destroy, keys, jobs, local or all" in p.stderr
 
 
-# ---- the rest of the command line: a class, launch files, keys, job documents, the local lab, datasets ----
-def test_a_launch_can_name_a_class_or_come_from_a_file(tmp_path):
+# ---- the rest of the command line: a cohort, launch files, keys, job documents, the local lab, datasets ----
+def test_a_launch_can_name_a_cohort_or_come_from_a_file(tmp_path):
     f = Fake()
-    doc, err = call(m.Server(runner=f), "plan_launch", {"pack": "gpu-notebooks", "name": "c1", "class": "Fall workshop: day 1"})
-    assert not err and f.calls[0] == ["launch", "gpu-notebooks", "--name", "c1", "--class", "Fall workshop: day 1", "--dry-run", "--json"]
-    assert "--class 'Fall workshop: day 1'" in doc["command"]
+    doc, err = call(m.Server(runner=f), "plan_launch", {"pack": "gpu-notebooks", "name": "c1", "cohort": "Fall workshop: day 1"})
+    assert not err and f.calls[0] == ["launch", "gpu-notebooks", "--name", "c1", "--cohort", "Fall workshop: day 1", "--dry-run", "--json"]
+    assert "--cohort 'Fall workshop: day 1'" in doc["command"]
     lab = tmp_path / "lab.yaml"
     lab.write_text("pack: gpu-notebooks\nname: from-file\n", encoding="utf-8")
     call(m.Server(runner=f), "plan_launch", {"file": str(lab), "ttl": "2h"})
     assert f.calls[1] == ["launch", "-f", str(lab.resolve()), "--ttl", "2h", "--dry-run", "--json"]
-    for bad in ({"file": "-f"}, {"file": str(tmp_path / "x.txt")}, {"pack": "gpu-notebooks", "name": "c1", "class": "--name=x"}, {"name": "c1"}, {}):
+    for bad in ({"file": "-f"}, {"file": str(tmp_path / "x.txt")}, {"pack": "gpu-notebooks", "name": "c1", "cohort": "--name=x"}, {"name": "c1"}, {}):
         assert call(m.Server(runner=f), "plan_launch", bad)[1]
     assert len(f.calls) == 2
 

@@ -111,12 +111,12 @@ def _path(args: Dict[str, Any], key: str, required: bool = False, suffixes: Tupl
     return str(Path(v).expanduser().resolve())
 
 
-def _class(args: Dict[str, Any]) -> Optional[str]:
-    v = args.get("class")
+def _cohort(args: Dict[str, Any]) -> Optional[str]:
+    v = args.get("cohort")
     if v is None or v == "":
         return None
     if not isinstance(v, str) or len(v.strip()) > 80 or not v.strip() or v.strip().startswith("-") or any(ord(c) < 32 or ord(c) == 127 for c in v):
-        raise ToolError("'class' must be one line of at most 80 characters that does not start with a dash")
+        raise ToolError("'cohort' must be one line of at most 80 characters that does not start with a dash")
     return v.strip()
 
 
@@ -155,9 +155,9 @@ def launch_argv(verb: str, args: Dict[str, Any]) -> List[str]:
     else:
         raise ToolError("give 'pack' and 'name', or a launch 'file'" + (", or for destroy just the instance 'name'" if verb == "destroy" else ""))
     if verb == "launch":
-        cls = _class(args)
-        if cls:
-            out += ["--class", cls]
+        cohort = _cohort(args)
+        if cohort:
+            out += ["--cohort", cohort]
         for key, flag in (("cloud", "--cloud"), ("gpu", "--gpu")):
             v = _word(args, key)
             if v:
@@ -204,8 +204,8 @@ _LAUNCH_PROPS = {
     "mode": {"type": "string", "enum": ["mig", "whole", "shared"], "description": "gpu-notebooks on a VM: mig (one JupyterLab per GPU slice), whole or shared"},
     "ttl": dict(_S, description="Planned lifetime, e.g. 90m, 2h, 1d. Only some clouds delete the machine themselves at that point"),
     "params": {"type": "object", "description": "Other pack parameters by name (list_packs with a pack id shows them)", "additionalProperties": {"type": ["string", "number", "boolean"]}},
-    "class": dict(_S, description="The class this machine is for, by name, e.g. Fall workshop. Only recorded, for a console that attaches the machine to that class"),
-    "file": dict(_S, description="Path of a YAML launch file (.yaml or .yml) on this computer, holding pack, name, class and params. Then pack and name are optional; arguments given here win over the file"),
+    "cohort": dict(_S, description="The cohort this machine is for (a class, a workshop, a hackathon group), by name, e.g. Fall workshop. Only recorded, for a console that attaches the machine to that cohort"),
+    "file": dict(_S, description="Path of a YAML launch file (.yaml or .yml) on this computer, holding pack, name, cohort and params. Then pack and name are optional; arguments given here win over the file"),
 }
 _JOB_PROPS = {
     "job": {"type": "object", "description": "A labagent job document: {command, mode, cohort: {id, created_date}, learners: [...], ruleset: {...}, options: {...}, ...}. "
