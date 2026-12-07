@@ -184,7 +184,7 @@ def _finish(console, env, pack_id: str, action: str, name: str, dry_run: bool, s
         console.line(" " + s("The result as JSON: add --json, or --output FILE.", "gray"))
 
 
-KNOWN = {"run", "packs", "rag", "dataset", "launch", "destroy", "status", "compute", "bootstrap-path", "commands"}
+KNOWN = {"run", "packs", "rag", "dataset", "launch", "destroy", "status", "compute", "bootstrap-path", "commands", "mcp"}
 
 
 def _nl_main(argv) -> int:
@@ -245,6 +245,8 @@ def main(argv=None) -> int:
     rag_cli.add_parser(sub)
     from .compute import cli as compute_cli
     compute_cli.add_parser(sub)
+    from . import mcp_server
+    mcp_server.add_parser(sub)
     dp = sub.add_parser("dataset", help="Package a chunk file or a folder of tables as a versioned, checksummed snapshot (maintainers)")
     dp.add_argument("--chunks", help="JSONL of chunks: one object per line with id, title, content and meta")
     dp.add_argument("--tables", help="Folder of CSV/Parquet files with a provenance.json (for example from python -m labagent.packs.aml.gen)")
@@ -277,6 +279,8 @@ def main(argv=None) -> int:
     sub.add_parser("commands", help="List supported job commands")
     args = p.parse_args(argv)
 
+    if args.cmd == "mcp":
+        return mcp_server.run(args)
     if args.cmd == "bootstrap-path":
         print(STATE_BACKEND_DIR)
         return 0

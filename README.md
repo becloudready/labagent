@@ -75,4 +75,4 @@ labagent is free and open source. If you run cohorts and would rather not run th
 * GPU and cloud providers: want a pack, hackathon or workshop driving developer adoption on your capacity? Open an issue or reach out through becloudready.com/labs.
 * Upcoming: free GPU fine-tuning hackathon with TorontoAI, Dec 16, 2026, 5 PM ET. Every participant gets a GPU lab launched by labagent.
 
-Apache-2.0. [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md), [docs/packs.md](docs/packs.md). Related: [db-agent](https://github.com/db-agent/db-agent), [labagent-datasets](https://github.com/becloudready/labagent-datasets). Maintained by [BeCloudReady](https://becloudready.com/).
+Apache-2.0. [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md), [docs/packs.md](docs/packs.md). Use it from an AI client: [MCP server](docs/mcp.md). Related: [db-agent](https://github.com/db-agent/db-agent), [labagent-datasets](https://github.com/becloudready/labagent-datasets). Maintained by [BeCloudReady](https://becloudready.com/).

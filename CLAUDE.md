@@ -22,7 +22,7 @@ CI (`.github/workflows/ci.yml`): Python 3.9 and 3.12, `check_no_pii.py`, `pytest
 
 ## Layout
 
-- `labagent/cli.py`: argparse entry. `labagent/run.py`: job runner (`COMMANDS`, `JOB_PARAM_DENY`, name regex). `labagent/nl.py`: plain-English front end (local Ollama or OpenAI-compatible endpoint; always confirms before running).
+- `labagent/cli.py`: argparse entry. `labagent/run.py`: job runner (`COMMANDS`, `JOB_PARAM_DENY`, name regex). `labagent/nl.py`: plain-English front end (local Ollama or OpenAI-compatible endpoint; always confirms before running). `labagent/mcp_server.py`: `labagent mcp`, a dependency-free MCP server (stdio) whose tools each run one fixed CLI command as a child process; `launch` and `destroy` exist only with `--allow` (`docs/mcp.md`).
 - `labagent/envelope.py`: the result contract. One JSON envelope on stdout/`--output`, `status` ok | partial | failed, exit code 0 | 1 | 2. Do not change its shape casually: an external orchestrator consumes it.
 - `labagent/packs/base.py`: `Pack`, `Param`, `Step`, `PackContext`, `run_pack`, state files. `registry.py`: built-ins first, then `labagent.packs` entry points (a plugin can never shadow a built-in id). `REMOVED` maps retired pack ids to replacements.
 - `labagent/compute/`: the cloud layer. `providers.py` has `Provider`, `Offer`, `HostSpec`, `Host` and the `PROVIDERS` registry (`shadeform`, `lambda`, `nebius`, `nebius-devlab`, `runpod`); one module per cloud. An `Offer.kind` is `vm`, `baremetal` or `container`. Provider flags decide what a pack may do: `container_only`, `has_ssh`, `builtin_jupyter`, `auto_delete`, `key_registry`. `cli.py` is `labagent compute ...`; `keys.py` makes the one shared SSH key.
