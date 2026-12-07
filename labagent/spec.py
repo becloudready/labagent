@@ -10,8 +10,9 @@
 
 `labagent launch -f file.yaml` and `labagent destroy -f file.yaml` use the same file. Flags on the command line win over the file.
 
-`class: "Fall workshop"` (optional) names the class the machine is for. labagent only records it (`labagent status --json`, instances.json);
-a console that reads that record can attach the machine to the class of that name. It changes nothing about what is launched.
+`cohort: "Fall workshop"` (optional) names the cohort the machine is for: a class, a workshop, a hackathon group. labagent only records it
+(`labagent status --json`, instances.json); a console that reads that record can attach the machine to the cohort of that name. It changes
+nothing about what is launched. `class:` is the older spelling and still read; a file may not give both.
 
 A file behaves exactly like the same `--param key=value` flags, because every value becomes the string the command line would
 have given: `hours: 6` is "6", `true` is "true", a list is a comma list. Only `true` and `false` are booleans: YAML's `yes`, `no`,
@@ -27,8 +28,8 @@ from typing import Any, Dict, Optional
 
 import yaml
 
-ALLOWED = ("pack", "name", "class", "params", "description")
-MAX_CLASS = 80
+ALLOWED = ("pack", "name", "cohort", "class", "params", "description")           # class: the older spelling of cohort
+MAX_COHORT = 80
 MAX_BYTES = 1_000_000
 _VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 
@@ -143,18 +144,18 @@ def load_document(path: str, kind: str = "a labagent file") -> Dict[str, Any]:
     return doc
 
 
-def class_name(value: Optional[str], where: str = "class") -> Optional[str]:
-    """A class name as a person types it: one line, up to MAX_CLASS characters, no control characters. Empty means none."""
+def cohort_name(value: Optional[str], where: str = "cohort") -> Optional[str]:
+    """A cohort name as a person types it: one line, up to MAX_COHORT characters, no control characters. Empty means none."""
     v = (value or "").strip()
     if not v:
         return None
-    if len(v) > MAX_CLASS or any(ord(c) < 32 or ord(c) == 127 for c in v):
-        raise SpecError(f"{where} must be one line of at most {MAX_CLASS} characters")
+    if len(v) > MAX_COHORT or any(ord(c) < 32 or ord(c) == 127 for c in v):
+        raise SpecError(f"{where} must be one line of at most {MAX_COHORT} characters")
     return v
 
 
 def load(path: str, env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
-    """Read a launch file. Returns {"pack": str|None, "name": str|None, "class": str|None, "params": {str: str}}."""
+    """Read a launch file. Returns {"pack": str|None, "name": str|None, "cohort": str|None, "params": {str: str}}."""
     env = dict(os.environ) if env is None else env
     doc = _yaml(_read(path, "a launch file"), path)
     if doc is None:
@@ -164,9 +165,12 @@ def load(path: str, env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     unknown = sorted(str(k) for k in doc if k not in ALLOWED)
     if unknown:
         raise SpecError(f"{path}: unknown key(s) {', '.join(unknown)}. Allowed: {', '.join(ALLOWED)}")
-    out: Dict[str, Any] = {"pack": None, "name": None, "class": None, "params": {}}
-    if doc.get("class") is not None:
-        out["class"] = class_name(_scalar(doc["class"], f"{path}: class", env), f"{path}: class")
+    out: Dict[str, Any] = {"pack": None, "name": None, "cohort": None, "params": {}}
+    if doc.get("cohort") is not None and doc.get("class") is not None:
+        raise SpecError(f"{path}: give cohort or class (its older spelling), not both")
+    for key in ("cohort", "class"):
+        if doc.get(key) is not None:
+            out["cohort"] = cohort_name(_scalar(doc[key], f"{path}: {key}", env), f"{path}: {key}")
     for key in ("pack", "name"):
         if doc.get(key) is not None:
             v = _scalar(doc[key], f"{path}: {key}", env)

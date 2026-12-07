@@ -170,26 +170,43 @@ def test_the_alias_takes_the_new_flags_in_a_dry_run(capsys):
     assert out["command"] == "launch:gpu-notebooks-container" and out["status"] == "ok"
 
 
-def test_a_class_is_recorded_from_the_flag_or_the_file_and_kept_when_a_rerun_does_not_say(home, capsys):
+def test_a_cohort_is_recorded_from_the_flag_or_the_file_and_kept_when_a_rerun_does_not_say(home, capsys):
     f = home / "lab.yaml"
-    f.write_text('pack: fake-box\nname: demo3\nclass: "Fall workshop: day 1"\n', encoding="utf-8")
+    f.write_text('pack: fake-box\nname: demo3\ncohort: "Fall workshop: day 1"\n', encoding="utf-8")
     assert run("launch", "-f", str(f)) == 0
-    assert instances.get("demo3")["class"] == "Fall workshop: day 1"
-    assert run("launch", "fake-box", "--name", "demo3") == 0                               # a rerun that names no class keeps it
-    assert instances.get("demo3")["class"] == "Fall workshop: day 1"
-    assert run("launch", "-f", str(f), "--class", "Evening group") == 0                    # the flag wins over the file
-    assert instances.get("demo3")["class"] == "Evening group"
-    assert [r["class"] for r in instances.rows() if r["name"] == "demo3"] == ["Evening group"]
+    assert instances.get("demo3")["cohort"] == "Fall workshop: day 1"
+    assert run("launch", "fake-box", "--name", "demo3") == 0                               # a rerun that names no cohort keeps it
+    assert instances.get("demo3")["cohort"] == "Fall workshop: day 1"
+    assert run("launch", "-f", str(f), "--cohort", "Evening group") == 0                   # the flag wins over the file
+    assert instances.get("demo3")["cohort"] == "Evening group"
+    assert [r["cohort"] for r in instances.rows() if r["name"] == "demo3"] == ["Evening group"]
     assert run("launch", "fake-box", "--name", "plain") == 0
-    assert "class" not in instances.get("plain")                                           # nothing is written when there is none
-    assert SEEN[0][1].get("class") is None                                                 # it never becomes a pack parameter
+    assert "cohort" not in instances.get("plain") and "class" not in instances.get("plain")   # nothing is written when there is none
+    assert SEEN[0][1].get("cohort") is None and SEEN[0][1].get("class") is None            # it never becomes a pack parameter
     assert run("destroy", "-f", str(f)) == 0 and instances.get("demo3") is None            # the same file still destroys
 
 
+def test_class_is_still_read_as_the_older_spelling_of_cohort(home, capsys):
+    f = home / "old.yaml"
+    f.write_text('pack: fake-box\nname: old1\nclass: "Spring group"\n', encoding="utf-8")
+    assert run("launch", "-f", str(f)) == 0 and instances.get("old1") == dict(instances.get("old1"), cohort="Spring group")
+    assert "class" not in instances.get("old1")                                            # written the new way
+    assert run("launch", "fake-box", "--name", "old2", "--class", "Evening group") == 0 and instances.get("old2")["cohort"] == "Evening group"
+    data = json.loads((home / "instances.json").read_text(encoding="utf-8"))               # a record written before the rename
+    for e in (data.values() if isinstance(data, dict) and "old2" in data else data.get("instances", {}).values()):
+        if e.get("cohort") == "Evening group":
+            e["class"] = e.pop("cohort")
+    (home / "instances.json").write_text(json.dumps(data), encoding="utf-8")
+    assert [r["cohort"] for r in instances.rows() if r["name"] == "old2"] == ["Evening group"]
+    assert run("launch", "fake-box", "--name", "old2") == 0 and instances.get("old2")["cohort"] == "Evening group"
+    f.write_text('pack: fake-box\nname: old3\nclass: a\ncohort: b\n', encoding="utf-8")
+    assert run("launch", "-f", str(f)) == 2 and "not both" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("text", ["x" * 81, "two\nlines"])
-def test_a_class_that_is_too_long_or_not_one_line_is_refused(home, capsys, text):
+def test_a_cohort_that_is_too_long_or_not_one_line_is_refused(home, capsys, text):
     f = home / "lab.yaml"
-    f.write_text("pack: fake-box\nname: demo4\nclass: " + json.dumps(text) + "\n", encoding="utf-8")
-    assert run("launch", "-f", str(f)) == 2 and "class" in capsys.readouterr().err
+    f.write_text("pack: fake-box\nname: demo4\ncohort: " + json.dumps(text) + "\n", encoding="utf-8")
+    assert run("launch", "-f", str(f)) == 2 and "cohort" in capsys.readouterr().err
     assert instances.get("demo4") is None
-    assert run("launch", "fake-box", "--name", "demo4", "--class", "y" * 81) == 2
+    assert run("launch", "fake-box", "--name", "demo4", "--cohort", "y" * 81) == 2

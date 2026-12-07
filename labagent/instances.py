@@ -71,16 +71,16 @@ def get(name: str) -> Optional[Dict[str, Any]]:
     return load().get(name)
 
 
-def record(name: str, pack: str, params: Dict[str, Any], ttl_minutes: Optional[int] = None, now: Optional[datetime] = None, class_name: Optional[str] = None) -> Dict[str, Any]:
-    """Save or update the entry for `name`. A rerun keeps the original created_at: the machine is the same one, and its class unless a new one is given."""
+def record(name: str, pack: str, params: Dict[str, Any], ttl_minutes: Optional[int] = None, now: Optional[datetime] = None, cohort_name: Optional[str] = None) -> Dict[str, Any]:
+    """Save or update the entry for `name`. A rerun keeps the original created_at: the machine is the same one, and its cohort unless a new one is given. Records written before the rename say `class`."""
     data = load()
     old = data.get(name) or {}
     created = old.get("created_at") if old.get("pack") == pack else None
     entry = {"name": name, "pack": pack, "params": {k: v for k, v in params.items()},
              "created_at": created or (now or datetime.now(timezone.utc)).replace(microsecond=0).isoformat(), "ttl_minutes": ttl_minutes}
-    kept = class_name or (old.get("class") if old.get("pack") == pack else None)
+    kept = cohort_name or ((old.get("cohort") or old.get("class")) if old.get("pack") == pack else None)
     if kept:
-        entry["class"] = kept
+        entry["cohort"] = kept
     data[name] = entry
     _write(data)
     return entry
@@ -117,7 +117,7 @@ def rows(now: Optional[datetime] = None, defaults: Optional[Dict[str, Dict[str, 
         ttl = e.get("ttl_minutes")
         left = None if ttl is None or elapsed is None else ttl - elapsed
         out.append({"name": name, "pack": e.get("pack"), "cloud": p.get("cloud") or d.get("cloud"), "gpu": p.get("gpu") or p.get("instance_type") or d.get("gpu"),
-                    "class": e.get("class"), "created_at": e.get("created_at"), "elapsed_minutes": None if elapsed is None else int(elapsed), "ttl_minutes": ttl,
+                    "cohort": e.get("cohort") or e.get("class"), "created_at": e.get("created_at"), "elapsed_minutes": None if elapsed is None else int(elapsed), "ttl_minutes": ttl,
                     "ttl_remaining_minutes": None if left is None else int(math.ceil(left))})
     return out
 
