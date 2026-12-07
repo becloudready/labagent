@@ -67,6 +67,33 @@ labagent launch azure-labs --name old1 --param source_rg=legacy-rg --param targe
 labagent destroy azure-labs --name move1 --param target_rg=new-rg
 ```
 
+## Use it from an AI assistant (MCP)
+
+`labagent mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server: Claude Code, Claude Desktop or any MCP client can list packs, compare GPU prices, plan a launch and, if you allow it, launch and destroy. No extra package to install.
+
+```bash
+claude mcp add labagent -- labagent mcp                           # Claude Code, read-only
+claude mcp add labagent -- labagent mcp --allow launch,destroy    # may rent machines: costs money
+```
+
+Any other client, in its MCP settings file:
+
+```json
+{ "mcpServers": { "labagent": { "command": "labagent", "args": ["mcp", "--allow", "launch,destroy"] } } }
+```
+
+| Setting | What it turns on |
+| --- | --- |
+| none | Read-only: packs, clouds, GPU offers, SSH keys, status, a dry-run launch plan, AWS job plans |
+| `--allow launch` | Launch a pack (rents machines) |
+| `--allow destroy` | Remove what an instance created |
+| `--allow keys` | Add labagent's SSH key to a cloud account |
+| `--allow jobs` | AWS job documents that change an account |
+| `--allow local` | The local RAG lab and dataset snapshots (writes folders on your computer) |
+| `--allow all` | Everything above |
+
+`LABAGENT_MCP_ALLOW=launch,destroy` does the same as the flag. If `labagent` is not on the client's PATH, give its full path. API keys are read the usual way; the server holds none. Tools, safety rules and what was tested: [docs/mcp.md](docs/mcp.md).
+
 ## Teaching with labagent?
 
 labagent is free and open source. If you run cohorts and would rather not run the environments yourself, BeCloudReady runs managed hands-on labs for a fixed price per cohort, and builds custom packs for your course.
@@ -75,4 +102,4 @@ labagent is free and open source. If you run cohorts and would rather not run th
 * GPU and cloud providers: want a pack, hackathon or workshop driving developer adoption on your capacity? Open an issue or reach out through becloudready.com/labs.
 * Upcoming: free GPU fine-tuning hackathon with TorontoAI, Dec 16, 2026, 5 PM ET. Every participant gets a GPU lab launched by labagent.
 
-Apache-2.0. [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md), [docs/packs.md](docs/packs.md). Use it from an AI client: [MCP server](docs/mcp.md). Related: [db-agent](https://github.com/db-agent/db-agent), [labagent-datasets](https://github.com/becloudready/labagent-datasets). Maintained by [BeCloudReady](https://becloudready.com/).
+Apache-2.0. [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md), [docs/packs.md](docs/packs.md). Related: [db-agent](https://github.com/db-agent/db-agent), [labagent-datasets](https://github.com/becloudready/labagent-datasets). Maintained by [BeCloudReady](https://becloudready.com/).
