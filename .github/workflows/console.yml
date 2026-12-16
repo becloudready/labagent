@@ -44,8 +44,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
           persist-credentials: false
+      # Pull public images anonymously: the runner's own Docker login is refused by Docker Hub (401), and nothing here needs one.
       - name: Build
-        run: docker build -f console/Dockerfile -t labagent-console:ci .
+        run: |
+          export DOCKER_CONFIG="$RUNNER_TEMP/docker-anonymous"
+          mkdir -p "$DOCKER_CONFIG"
+          docker build -f console/Dockerfile -t labagent-console:ci .
       - name: Starts, makes its secrets, loads the catalog, serves sign-in, runs as a non-root user
         run: |
           set -euo pipefail
