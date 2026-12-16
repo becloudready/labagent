@@ -58,6 +58,12 @@ Put the whole event in one YAML file. Launch every learner's sandbox before the 
 labagent launch -f hackathon.yaml    # one lab per learner
 labagent destroy -f hackathon.yaml   # removes everything the
 ```
+## Web console
+
+`console/` is an optional web console for running cohorts: learners open their labs, instructors launch and destroy them, admins see cost and activity.
+It runs on one machine next to labagent, in Docker: `cd console && cp labagent.env.example labagent.env && ./labagent-console up`.
+[console/README.md](console/README.md). `pip install labagent` installs the CLI only.
+
 ## Azure Lab Services Alternative
 
 ```bash

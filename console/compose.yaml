@@ -1,0 +1,49 @@
+# One machine, everything on it: ./labagent-console up   (copies the labagent CLI's keys from ~/.labagent; labagent.env is optional)
+# Stop safely with ./labagent-console down: it destroys every lab first. `docker compose down` alone leaves them running and billing.
+name: labagent
+
+services:
+  console:
+    build:
+      context: ..
+      dockerfile: console/Dockerfile
+    image: labagent-console:local
+    env_file:
+      - path: labagent.env
+        required: false
+    environment:
+      CONSOLE_DATA_DIR: /data
+    ports:
+      # Reachable from this machine only. Put HTTPS in front (the https profile below, or a Cloudflare Tunnel) before opening it to anyone else.
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - labagent-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    stop_grace_period: 60s
+    logging:
+      driver: local
+      options: { max-size: 10m, max-file: "5" }
+
+  # HTTPS with automatic certificates for a public machine: set PUBLIC_HOST (a DNS name pointing here) and run with --profile https.
+  https:
+    profiles: ["https"]
+    image: caddy:2-alpine
+    command: ["caddy", "reverse-proxy", "--from", "${PUBLIC_HOST:-set-PUBLIC_HOST-before-using-the-https-profile.invalid}", "--to", "console:3000"]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+    depends_on: [console]
+    restart: unless-stopped
+
+volumes:
+  labagent-data:
+  caddy-data:

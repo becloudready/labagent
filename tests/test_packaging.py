@@ -36,3 +36,10 @@ def test_only_the_labagent_command_is_installed():
     text = (ROOT / "pyproject.toml").read_text()
     scripts = re.search(r"\[project\.scripts\](.*?)(\n\[|\Z)", text, re.S).group(1)
     assert re.findall(r"^(\S+)\s*=", scripts, re.M) == ["labagent"]
+
+
+def test_the_console_is_not_part_of_the_python_package():
+    """console/ is the web console (Node.js). `pip install labagent` installs the CLI only: neither the wheel nor the sdist may carry it."""
+    text = (ROOT / "pyproject.toml").read_text()
+    assert re.search(r'include = \["labagent\*"\]', text), "packages.find must stay limited to labagent*"
+    assert re.search(r"^prune console$", (ROOT / "MANIFEST.in").read_text(), re.M)

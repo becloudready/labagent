@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+/* Brand tokens. Console accents; the rest of the styling is Launchpad's (Tailwind grays, Inter). */
+@theme inline {
+  --color-azure: #0078d4;
+  --color-azure-600: #006cbe;
+  --color-azure-700: #005a9e;
+  --color-azure-50: #eff6fc;
+  --color-ember: #cc4e00;
+  --color-ember-700: #a63f00;
+  --color-ember-50: #fdf3ec;
+  --font-sans: var(--font-inter), system-ui, -apple-system, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+*:focus-visible {
+  outline: 2px solid #0078d4;
+  outline-offset: 2px;
+}

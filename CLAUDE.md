@@ -30,6 +30,9 @@ CI (`.github/workflows/ci.yml`): Python 3.9 and 3.12, `check_no_pii.py`, `pytest
 - `labagent/packs/<pack>/`: `gpu_notebooks` (`gpu-notebooks`: a VM or bare metal, one JupyterLab per MIG slice; `gpu-notebooks-container`: a container cloud such as RunPod or a Nebius Devlab, ONE JupyterLab on the cloud's own URL, nothing installed, never SSHes), `rag` (id `rag-sec-tutorial`), `db_agent`, `rag_ide`, `aml`, `dbx_workspace`, `dbx_lakehouse`, `azure_labs`, `redis_migrate`. Shared Databricks helpers in `packs/databricks/`.
 - AWS engine at top level: `discovery.py`, `deleters.py` (REGISTRY with ordering), `sweep.py`, `cleanup.py`, `audit.py`, `iam_ops.py`, `rules.py`, `tf.py`, `secrets_box.py`, `config.py`, `context.py`.
 - `labagent/terraform/`: packaged HCL (listed in `pyproject.toml` package-data). If you add a non-Python file that must ship, add its glob to `[tool.setuptools.package-data]` or it will be missing from the wheel (`tests/test_packaging.py` guards this).
+- `console/`: the web console (Next.js 16, TypeScript, SQLite), its own project with its own `package.json`, tests (`npm test`, `npm run test:e2e`) and
+  CI (`.github/workflows/console.yml`). It runs labagent as a child process on the same machine (`console/lib/worker/`) and ships as one Docker image
+  (`console/Dockerfile`, built from the repo root). It is excluded from the PyPI package (`prune console` in `MANIFEST.in`, guarded by `tests/test_packaging.py`).
 - `docs/`: one guide per pack plus `packs.md`, `job-contract.md`, `state-and-secrets.md`. `README.md` is public and SEO-sensitive: keep edits deliberate and short.
 - `tests/`: roughly one file per pack or module. `conftest.py` forces fake AWS creds and a moto account `123456789012`.
 

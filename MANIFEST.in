@@ -10,3 +10,5 @@ recursive-include labagent/packs/dbx_lakehouse *.sql *.md
 global-exclude *.tfstate *.tfstate.* *.tfvars *.pem job*.json job*.yaml job*.yml result*.json plan*.json lab.json lab.yaml lab.yml *.pyc
 prune .venv
 prune build
+# the web console is its own project (console/, Node.js): the PyPI package is the CLI only
+prune console

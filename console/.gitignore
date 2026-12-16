@@ -1,0 +1,11 @@
+node_modules
+.next
+.data
+.env*
+!.env.example
+labagent.env
+*.tsbuildinfo
+next-env.d.ts
+playwright-report
+test-results
+.e2e-state

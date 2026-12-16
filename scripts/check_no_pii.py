@@ -8,7 +8,8 @@ import re
 import subprocess
 import sys
 
-ALLOWED_EMAIL = re.compile(r"@(example\.(com|org)|users\.noreply\.github\.com)$", re.I)
+# example.com/.org/.net and the reserved top-level names .test, .example, .invalid (RFC 2606, RFC 6761) can never be a real mailbox.
+ALLOWED_EMAIL = re.compile(r"@(([a-z0-9-]+\.)*example\.(com|org|net)|users\.noreply\.github\.com|[a-z0-9.-]+\.(test|example|invalid))$", re.I)
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 ACCOUNT = re.compile(r"(?<![\d])(?!123456789012|099720109477)\d{12}(?![\d])")
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
@@ -21,7 +22,7 @@ def main() -> int:
                            capture_output=True, text=True, check=True).stdout.split()
     bad = []
     for f in files:
-        if f.startswith(SKIP) or f in SKIP or f.endswith((".png", ".gif", ".jpg", ".terraform.lock.hcl")):      # lock files are provider hashes
+        if f.startswith(SKIP) or f in SKIP or f.endswith((".png", ".gif", ".jpg", ".terraform.lock.hcl", "package-lock.json")):      # lock files: provider hashes and npm package metadata
             continue
         try:
             text = open(f, encoding="utf-8").read()
