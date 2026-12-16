@@ -13,6 +13,7 @@ async function signIn(browser: Browser, role: string, email: string) {
 const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
 test('instructor creates a cohort and launches it, the learner sees the link, the instructor destroys it', async ({ browser }) => {
+  test.skip(process.env.NEXT_PUBLIC_COHORTS !== '1', 'cohorts are switched off (lib/features.ts)');
   const learner = await signIn(browser, 'learner', LEARNER);        // signs in first so the enrollment links to this person
   await expect(learner.page).toHaveURL(/\/learner\/labs/);         // a learner's home is how to sign in to their labs, nothing else
 

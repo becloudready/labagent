@@ -1,4 +1,4 @@
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { Shell } from '@/components/layout/shell';
 import { Badge, StatusBadge } from '@/components/ui/badge';
 import { ProgressBar } from '@/components/ui/progress';
@@ -8,7 +8,8 @@ import { OffboardButton } from '@/components/cohorts/offboard-button';
 import { LearnersPanel } from '@/components/cohorts/learners-panel';
 import { ClassGuide } from '@/components/cohorts/class-guide';
 import { AutoRefresh } from '@/components/auto-refresh';
-import { requirePage } from '@/lib/session-page';
+import { homeFor, requirePage } from '@/lib/session-page';
+import { COHORTS_ENABLED } from '@/lib/features';
 import { cohortDetail } from '@/lib/services/cohorts';
 import { cohortRoster } from '@/lib/services/roster';
 import { ServiceError } from '@/lib/services/errors';
@@ -20,6 +21,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function CohortPage({ params }: { params: Promise<{ id: string }> }) {
   const me = await requirePage(['instructor', 'admin']);
+  if (!COHORTS_ENABLED) redirect(homeFor(me.cRole, me.role));                     // cohorts are switched off (lib/features.ts)
   const { id } = await params;
   const d = await cohortDetail(me, id).catch(e => { if (e instanceof ServiceError) return null; throw e; });
   if (!d) notFound();

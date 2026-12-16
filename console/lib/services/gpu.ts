@@ -1,5 +1,6 @@
 // GPU notebook sessions: an instructor picks a card, a memory size, where in the world and how many learners; labagent finds the machine.
 // The cloud is never chosen here. Every control that spends money is in this file: who may start one, how many, for how long, at most what price.
+import { notebookName } from '@/lib/features';
 import { execute, executeMany, query, queryFirst } from '@/lib/db';
 import { recordEvent } from '@/lib/events';
 import { buildLaunchInput, enrollmentLabel, instanceName } from '@/lib/jobs/build';
@@ -39,13 +40,13 @@ export function parseGpuRequest(req: GpuRequest, env: Record<string, string | un
   const card = cards.find(c => c.id === String(req.card ?? ''));
   if (!card) throw new ServiceError('Choose a GPU.', 400);
   const size = card.sizes.find(s => s.id === (req.size ?? card.sizes[0].id));
-  if (!size) throw new ServiceError('Choose how much memory each learner gets.', 400);
+  if (!size) throw new ServiceError('Choose how much memory each notebook gets.', 400);
   const gpus = req.gpus === undefined || req.gpus === null ? 1 : Number(req.gpus);
   if (!(GPU_COUNTS as readonly number[]).includes(gpus)) throw new ServiceError('Choose a machine with 1, 2, 4 or 8 GPUs.', 400);
   const capacity = slotCapacity(size, gpus);
   const learners = Number(req.learners);
   if (!Number.isInteger(learners) || learners < 1 || learners > capacity) {
-    throw new ServiceError(`This setup fits 1 to ${capacity} learners${gpus === 1 ? ' on one GPU' : ` on ${gpus} GPUs`}.`, 400);
+    throw new ServiceError(`This setup fits 1 to ${capacity} notebooks${gpus === 1 ? ' on one GPU' : ` on ${gpus} GPUs`}.`, 400);
   }
   const max = gpuMaxHours(env);
   const hours = Number(req.hours);
@@ -294,7 +295,7 @@ export async function revealGpuLinks(actor: Actor, instanceId: string, decrypt?:
   for (const c of creds) {
     if (!c.url) continue;
     const token = await revealCredential(actor, c.id, decrypt);
-    links.push({ lab: names.get(c.learner_label) ?? c.learner_label, url: `${c.url}?token=${encodeURIComponent(token)}` });
+    links.push({ lab: names.get(c.learner_label) ?? notebookName(c.learner_label), url: `${c.url}?token=${encodeURIComponent(token)}` });
   }
-  return { links: links.sort((a, b) => a.lab.localeCompare(b.lab)) };
+  return { links: links.sort((a, b) => a.lab.localeCompare(b.lab, undefined, { numeric: true })) };     // Notebook 2 before Notebook 10
 }

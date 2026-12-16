@@ -13,6 +13,9 @@ async function signIn(browser: Browser, role: string, email: string) {
 const shot = (page: Page, name: string) => process.env.E2E_SHOTS ? page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png`, fullPage: true }) : Promise.resolve();
 const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
+// Cohorts are switched off by default (lib/features.ts). Run with NEXT_PUBLIC_COHORTS=1 to test them.
+test.skip(process.env.NEXT_PUBLIC_COHORTS !== '1', 'cohorts are switched off');
+
 test('a cohort with two labs: a GPU session is started for the cohort and every learner opens their own link', async ({ browser }) => {
   const learner = await signIn(browser, 'learner', LEARNER);          // signs in first so the enrollment links to this person
   const trainer = await signIn(browser, 'trainer', TRAINER);
@@ -52,13 +55,13 @@ test('a cohort with two labs: a GPU session is started for the cohort and every 
   await expect(page.getByLabel('Learners')).toHaveValue('2');
   await expect(page.getByLabel('Learners')).toBeDisabled();
   await page.getByRole('button', { name: 'Launch', exact: true }).click();
-  const row = page.getByRole('row', { name: /NVIDIA H100/ });
+  const row = page.getByRole('region', { name: 'Instances', exact: true }).getByRole('row', { name: /NVIDIA H100/ });
   await expect(row.getByText('Running')).toBeVisible({ timeout: 30_000 });
-  await expect(row).toContainText('7 slots');                                           // every slice of the GPU is started, so late joiners can be given one
+  await expect(row).toContainText('7 notebooks');                                           // every slice of the GPU is started, so late joiners can be given one
   await expect(row).toContainText('Two labs');
-  await row.getByRole('button', { name: 'Learner links' }).click();
-  await expect(page.locator('pre')).toContainText(`${LEARNER}  http://127.0.0.1:9/lab-01/lab?token=fake-token-lab-01`);
-  await expect(page.locator('pre')).toContainText(`${OTHER}  http://127.0.0.1:9/lab-02/lab?token=fake-token-lab-02`);
+  await row.getByRole('button', { name: 'Notebook links' }).click();
+  await expect(page.getByRole('listitem', { name: LEARNER })).toContainText('http://127.0.0.1:9/lab-01/lab?token=fake-token-lab-01');
+  await expect(page.getByRole('listitem', { name: OTHER })).toContainText('http://127.0.0.1:9/lab-02/lab?token=fake-token-lab-02');
   await page.getByRole('button', { name: 'Done' }).click();
 
   // 5. the learner finds their own lab under My classes and opens it with their own token, not the other learner's
@@ -84,7 +87,7 @@ test('a cohort with two labs: a GPU session is started for the cohort and every 
   await page.getByRole('button', { name: 'Add learners' }).click();
   await expect(page.getByRole('heading', { name: 'Learners (3)' })).toBeVisible();
   await page.goto('/instructor/gpu');
-  await page.getByRole('row', { name: /NVIDIA H100/ }).getByRole('link', { name: 'Slots' }).click();
+  await page.getByRole('region', { name: 'Instances', exact: true }).getByRole('row', { name: /NVIDIA H100/ }).getByRole('link', { name: 'Slots' }).click();
   await expect(page.getByRole('heading', { name: /: slots/ })).toBeVisible();
   await expect(page.getByRole('row', { name: /lab-01/ })).toContainText(LEARNER);
   await expect(page.getByRole('row', { name: /lab-01/ })).toContainText('Opened');
@@ -118,13 +121,13 @@ test('a cohort with two labs: a GPU session is started for the cohort and every 
   await page.getByRole('button', { name: 'Remove 1 learner' }).click();
   await expect(page.getByRole('heading', { name: 'Learners (2)' })).toBeVisible();
   await page.goto('/instructor/gpu');
-  await expect(page.getByRole('row', { name: /NVIDIA H100/ }).getByText('Running')).toBeVisible();
-  await page.getByRole('row', { name: /NVIDIA H100/ }).getByRole('link', { name: 'Slots' }).click();
+  await expect(page.getByRole('region', { name: 'Instances', exact: true }).getByRole('row', { name: /NVIDIA H100/ }).getByText('Running')).toBeVisible();
+  await page.getByRole('region', { name: 'Instances', exact: true }).getByRole('row', { name: /NVIDIA H100/ }).getByRole('link', { name: 'Slots' }).click();
   await expect(page.getByRole('row', { name: /lab-01/ })).toContainText('Retired');
 
   // 7. the instructor destroys the session from the GPU page
   await page.goto('/instructor/gpu');
-  await page.getByRole('row', { name: /NVIDIA H100/ }).getByRole('button', { name: 'Destroy' }).click();
+  await page.getByRole('region', { name: 'Instances', exact: true }).getByRole('row', { name: /NVIDIA H100/ }).getByRole('button', { name: 'Destroy' }).click();
   await page.getByRole('button', { name: 'Destroy 1 lab' }).click();
   await expect(page.getByText('No GPU instances')).toBeVisible({ timeout: 30_000 });
 

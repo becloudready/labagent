@@ -4,6 +4,7 @@ import { Boxes, BookOpen, Building2, Users, DollarSign, ListChecks, ScrollText, 
 import type { ConsoleRole } from '@/lib/auth';
 import { SidebarNav, type NavItem } from './sidebar-nav';
 import { getInitials } from '@/lib/utils';
+import { COHORTS_ENABLED } from '@/lib/features';
 
 const i = 'w-4 h-4';
 const catalog: NavItem = { label: 'Templates', href: '/learner/catalog', icon: <BookOpen className={i} /> };
@@ -14,9 +15,9 @@ const gpu: NavItem = { label: 'GPU instances', href: '/instructor/gpu', icon: <C
 export const NAV: Record<ConsoleRole, NavItem[]> = {
   learner: [myGpu, myLabs],
   instructor: [
+    gpu,
     { label: 'Cohorts', href: '/instructor/cohorts', icon: <Users className={i} /> },
     { label: 'People', href: '/people', icon: <Contact className={i} /> },
-    gpu,
     { label: 'Cost', href: '/instructor/cost', icon: <DollarSign className={i} /> },
     catalog,
   ],
@@ -43,9 +44,11 @@ export const ROLE_LABEL: Record<string, string> = {
   super_admin: 'Super admin', training_admin: 'Training admin', trainer: 'Trainer', manager: 'Manager', learner: 'Learner',
 };
 
-export function navFor(role: ConsoleRole, lpRole?: string): NavItem[] {
+const COHORT_PAGES = ['/instructor/cohorts', '/learner/labs'];
+
+export function navFor(role: ConsoleRole, lpRole?: string, cohorts = COHORTS_ENABLED): NavItem[] {
   const items = role === 'learner' && lpRole === 'manager' ? MANAGER_NAV : NAV[role];
-  return items;
+  return cohorts ? items : items.filter(x => !COHORT_PAGES.includes(x.href));
 }
 
 /** Menu entries that do not go anywhere yet. They show where settings, keys, billing, docs and support will live, so a demo reads like a finished product. */

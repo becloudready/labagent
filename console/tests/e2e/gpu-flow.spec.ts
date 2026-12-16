@@ -1,5 +1,8 @@
 import { expect, test, type Browser } from '@playwright/test';
 
+const COHORTS = process.env.NEXT_PUBLIC_COHORTS === '1';                                    // lib/features.ts: off by default
+const LEARNER_HOME = COHORTS ? /\/learner\/labs/ : /\/learner\/gpu/;
+
 async function signIn(browser: Browser, role: string, email: string) {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
@@ -27,15 +30,15 @@ test('one shared key needs no setup on the page, and an admin can still pin a ke
   await gina.ctx.close(); await ada.ctx.close();
 });
 
-test('an instructor launches a GPU lab from one prefilled form and hands out the learner links', async ({ browser }) => {
+test('an instructor launches a GPU lab from one prefilled form and hands out each notebook link on its own', async ({ browser }) => {
   const { ctx, page } = await signIn(browser, 'trainer', 'gina@example.com');
   await page.getByRole('link', { name: 'GPU instances' }).click();
   await expect(page.getByRole('heading', { name: 'GPU instances' })).toBeVisible();
 
   // The form is already filled in: H100, one slice of 10 GB per learner, seven learners, anywhere.
   await expect(page.getByRole('button', { name: /NVIDIA H100/ })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByLabel('Learners')).toHaveValue('7');
-  await expect(page.getByLabel('Memory per learner')).toHaveValue('1g.10gb');
+  await expect(page.getByLabel('Notebooks')).toHaveValue('7');
+  await expect(page.getByLabel('Memory per notebook')).toHaveValue('1g.10gb');
   await expect(page.getByLabel('Location')).toHaveValue('any');
   await expect(page.getByText(/Costs at most \$20\.00/)).toBeVisible();
   await expect(page.getByLabel('Cloud provider')).toHaveValue('auto');            // the cheapest cloud unless an admin picks one
@@ -52,26 +55,30 @@ test('an instructor launches a GPU lab from one prefilled form and hands out the
 
   // The RTX option starts small and says it is shared.
   await page.getByRole('button', { name: /NVIDIA RTX 5090/ }).click();
-  await expect(page.getByLabel('Learners')).toHaveValue('4');
+  await expect(page.getByLabel('Notebooks')).toHaveValue('4');
   await expect(page.getByText(/no isolation/i)).toBeVisible();
   await shot(page, 'gpu-form-rtx');
   await page.getByRole('button', { name: /NVIDIA H100/ }).click();
 
-  await page.getByLabel('Learners').fill('3');
+  await page.getByLabel('Notebooks').fill('3');
   await page.getByLabel('Location').selectOption('europe');
   await page.getByRole('button', { name: 'Launch', exact: true }).click();
 
-  const row = page.getByRole('row', { name: /NVIDIA H100/ });
+  const row = page.getByRole('region', { name: 'Instances', exact: true }).getByRole('row', { name: /NVIDIA H100/ });
   await expect(row.getByText('Running')).toBeVisible({ timeout: 30_000 });
-  await expect(row).toContainText('3 slots, 10 GB each');
+  await expect(row).toContainText('3 notebooks, 10 GB each');
   await expect(row).toContainText('Paris, France');
   await expect(row).toContainText('$2.73/h');
   await shot(page, 'gpu-sessions');
 
-  await row.getByRole('button', { name: 'Learner links' }).click();
-  const links = page.locator('pre');
-  await expect(links).toContainText('lab-01  http://127.0.0.1:9/lab-01/lab?token=fake-token-lab-01');
-  await expect(links).toContainText('lab-03  http://127.0.0.1:9/lab-03/lab?token=fake-token-lab-03');
+  await row.getByRole('button', { name: 'Notebook links' }).click();
+  // One row per notebook, named for what it is, each copied on its own
+  await expect(page.getByRole('listitem', { name: 'Notebook 1' })).toContainText('http://127.0.0.1:9/lab-01/lab?token=fake-token-lab-01');
+  await expect(page.getByRole('listitem', { name: 'Notebook 3' })).toContainText('http://127.0.0.1:9/lab-03/lab?token=fake-token-lab-03');
+  await expect(page.getByRole('dialog').filter({ hasText: 'Notebook links' }).getByText(/learner/i)).toHaveCount(0);
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByRole('button', { name: 'Copy Notebook 3 link' }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('http://127.0.0.1:9/lab-03/lab?token=fake-token-lab-03');
   await shot(page, 'gpu-links');
   await page.getByRole('button', { name: 'Done' }).click();
 
@@ -80,7 +87,7 @@ test('an instructor launches a GPU lab from one prefilled form and hands out the
   await expect(page.getByText('GPU notebooks')).toHaveCount(0);
 
   await page.goto('/instructor/gpu');
-  await page.getByRole('row', { name: /NVIDIA H100/ }).getByRole('button', { name: 'Destroy' }).click();
+  await page.getByRole('region', { name: 'Instances', exact: true }).getByRole('row', { name: /NVIDIA H100/ }).getByRole('button', { name: 'Destroy' }).click();
   await page.getByRole('button', { name: 'Destroy 1 lab' }).click();
   await expect(page.getByText('No GPU instances')).toBeVisible({ timeout: 30_000 });
   await ctx.close();
@@ -89,7 +96,7 @@ test('an instructor launches a GPU lab from one prefilled form and hands out the
 test('a learner is sent away from the GPU page and cannot start a GPU lab', async ({ browser }) => {
   const { ctx, page } = await signIn(browser, 'learner', 'gus@example.com');
   await page.goto('/instructor/gpu');
-  await expect(page).toHaveURL(/\/learner\/labs/);
+  await expect(page).toHaveURL(LEARNER_HOME);
   const r = await page.request.post('/api/gpu', { data: { card: 'h100', learners: 1, hours: 1, location: 'any' } });
   expect(r.status()).toBe(403);
   await ctx.close();
@@ -97,7 +104,7 @@ test('a learner is sent away from the GPU page and cannot start a GPU lab', asyn
 
 test('signing out ends the session', async ({ browser }) => {
   const { ctx, page } = await signIn(browser, 'trainer', 'hal@example.com');
-  await expect(page).toHaveURL(/\/instructor\/cohorts/);
+  await expect(page).toHaveURL(COHORTS ? /\/instructor\/cohorts/ : /\/instructor\/gpu/);
   await page.getByRole('banner').getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/login/);
   await page.goto('/instructor/cohorts');
@@ -125,7 +132,7 @@ test('a launch that fails says which key was used and that the GPU is gone, and 
   // The private file belongs to a different key: stopped before a GPU exists. Nothing is billing, and the page says why.
   await setKey('bad-key');
   await launch();
-  const row = gina.page.getByRole('row', { name: /NVIDIA H100/ });
+  const row = gina.page.getByRole('region', { name: 'Instances', exact: true }).getByRole('row', { name: /NVIDIA H100/ });
   await expect(row.getByText('Failed', { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(row).toContainText('is not the private half of key labagent-console');
   await expect(row).toContainText('The GPU was deleted. Nothing is billing.');
@@ -143,7 +150,7 @@ test('a launch that fails says which key was used and that the GPU is gone, and 
   // Only the first failure is left on the page: the stuck one was destroyed by the console and disappears.
   await expect(async () => {
     await gina.page.reload();
-    await expect(gina.page.getByRole('row', { name: /NVIDIA H100/ })).toHaveCount(1);
+    await expect(gina.page.getByRole('region', { name: 'Instances', exact: true }).getByRole('row', { name: /NVIDIA H100/ })).toHaveCount(1);
   }).toPass({ timeout: 60_000 });
   await ada.page.goto('/instructor/gpu');
   const panel = ada.page.getByRole('region', { name: 'SSH key' });

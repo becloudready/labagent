@@ -137,7 +137,7 @@ function LaunchForm({ limits, ready = true, classes = [], initialClass = '', ini
   const worst = (offer ? offer.hourlyUsd : cap * gpus) * Number(hours);
 
   async function launch() {
-    if (!valid) { toast('error', cls ? `${cls.name} has ${cls.learners} learners but this setup fits ${capacity}. Pick a bigger machine.` : `This setup fits 1 to ${capacity} learners.`); return; }
+    if (!valid) { toast('error', cls ? `${cls.name} has ${cls.learners} learners but this setup fits ${capacity}. Pick a bigger machine.` : `This setup fits 1 to ${capacity} notebooks.`); return; }
     setBusy(true);
     const r = await api('/api/gpu', 'POST', { card: card.id, size: size.id, gpus, learners: n, hours: Number(hours), location, cloud, ...(cls ? { classId: cls.id } : {}),
       ...(offer ? { offer: { cloud: offer.cloud, vendor: offer.vendor, region: offer.region, instanceType: offer.instanceType, hourlyUsd: offer.hourlyUsd } } : {}) });
@@ -161,7 +161,7 @@ function LaunchForm({ limits, ready = true, classes = [], initialClass = '', ini
                 className={cn('text-left rounded-xl border p-4 transition-colors focus:outline-none focus:ring-2 focus:ring-azure',
                   c.id === cardId ? 'border-azure bg-azure-50' : 'border-gray-300 bg-white hover:bg-gray-50')}>
                 <span className="flex items-center gap-2 font-semibold text-gray-900"><Cpu className="w-4 h-4" />{c.name}</span>
-                <span className="block text-sm text-gray-600 mt-1">{c.memory} memory{c.mode === 'mig' ? ', split per learner' : ', shared by everyone'}</span>
+                <span className="block text-sm text-gray-600 mt-1">{c.memory} memory{c.mode === 'mig' ? ', split per notebook' : ', shared by every notebook'}</span>
                 <span className="block text-xs text-gray-500 mt-1">from ${(fromUsdPerGpu ?? 0).toFixed(2)} per GPU-hour, {count} offer{count === 1 ? '' : 's'}, {counts.map(n => `${n}`).join('/')} GPU{counts.length === 1 && counts[0] === 1 ? '' : 's'}</span>
               </button>
             ))}
@@ -176,15 +176,15 @@ function LaunchForm({ limits, ready = true, classes = [], initialClass = '', ini
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {entry.counts.length > 1 && (
             <Select label="Machine size" value={String(gpus)} onChange={e => pickGpus(Number(e.target.value))}
-              options={entry.counts.map(g => ({ value: String(g), label: `${g === 8 ? '8 GPUs, full HGX' : gpuCountLabel(g)} (${slotCapacity(size, g)} slots)` }))} />
+              options={entry.counts.map(g => ({ value: String(g), label: `${g === 8 ? '8 GPUs, full HGX' : gpuCountLabel(g)} (${slotCapacity(size, g)} notebooks)` }))} />
           )}
           {card.mode === 'mig'
-            ? <Select label="Memory per learner" value={sizeId} onChange={e => pickSize(e.target.value)} options={card.sizes.map(s => ({ value: s.id, label: s.memory }))} />
-            : <Input label="Memory per learner" value="32 GB, shared" readOnly disabled />}
+            ? <Select label="Memory per notebook" value={sizeId} onChange={e => pickSize(e.target.value)} options={card.sizes.map(s => ({ value: s.id, label: s.memory }))} />
+            : <Input label="Memory per notebook" value="32 GB, shared" readOnly disabled />}
           {cls
             ? <Input label="Learners" value={String(cls.learners)} readOnly disabled hint="Everyone enrolled in the cohort" error={!valid ? `This machine fits ${capacity}. Pick a bigger one.` : undefined} />
-            : <Input label="Learners" type="number" min={1} max={size.perCard} value={learners} onChange={e => setLearners(e.target.value)}
-                hint={`Up to ${capacity} on ${gpus === 1 ? 'one GPU' : `${gpus} GPUs`}`} error={learners !== '' && !valid ? `1 to ${capacity}` : undefined} />}
+            : <Input label="Notebooks" type="number" min={1} max={size.perCard} value={learners} onChange={e => setLearners(e.target.value)}
+                hint={`One JupyterLab each, up to ${capacity} on ${gpus === 1 ? 'one GPU' : `${gpus} GPUs`}`} error={learners !== '' && !valid ? `1 to ${capacity}` : undefined} />}
           <Select label="Cloud provider" value={cloud} onChange={e => setCloud(e.target.value)} options={clouds.map(c => ({ value: c.value, label: c.label }))} />
           <Select label="Location" value={location} onChange={e => setLocation(e.target.value)} options={LOCATIONS.map(l => ({ value: l.value, label: l.label }))} />
           <Select label="Hours" value={hours} onChange={e => setHours(e.target.value)}
@@ -229,7 +229,7 @@ function LaunchForm({ limits, ready = true, classes = [], initialClass = '', ini
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
           <p className="text-sm text-gray-600">
-            {valid ? n : '?'} learner{n === 1 ? '' : 's'} on {gpus === 1 ? 'one' : gpus} {card.name}{gpus === 1 ? '' : 's'}{gpus === 8 ? ' (a full HGX machine)' : ''}, {size.memory}{card.mode === 'mig' ? ' each' : ''}, for {hours} h.{' '}
+            {valid ? n : '?'} notebook{n === 1 ? '' : 's'} on {gpus === 1 ? 'one' : gpus} {card.name}{gpus === 1 ? '' : 's'}{gpus === 8 ? ' (a full HGX machine)' : ''}, {size.memory}{card.mode === 'mig' ? ' each' : ''}, for {hours} h.{' '}
             <span className="text-gray-900 font-medium">Costs at most ${worst.toFixed(2)}</span>
             <span className="text-gray-500">{offer
               ? <> (${offer.hourlyUsd.toFixed(2)} an hour for {offer.instanceType} from {offer.cloudLabel}{offer.vendor ? ` via ${offer.vendor}` : ''} in {offer.regionName}). </>

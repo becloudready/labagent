@@ -1,3 +1,4 @@
+import { COHORTS_ENABLED } from '@/lib/features';
 import { redirect } from 'next/navigation';
 import { initializeDb } from '@/lib/db';
 import { ensureUser } from '@/lib/users';
@@ -11,7 +12,7 @@ export async function requirePage(roles?: ConsoleRole[]): Promise<SessionUser & 
   if (!s) redirect(loginUrl());
   await ensureUser(s);
   const cRole = consoleRole(s.role);
-  if (roles && !roles.includes(cRole)) redirect(cRole === 'admin' ? '/admin/jobs' : cRole === 'instructor' ? '/instructor/cohorts' : '/learner/catalog');
+  if (roles && !roles.includes(cRole)) redirect(homeFor(cRole));
   return { ...s, cRole };
 }
 
@@ -20,4 +21,12 @@ export async function requireDirectoryPage() {
   const me = await requirePage();
   if (!canSeeDirectory({ id: me.id, email: me.email, cRole: me.cRole, lpRole: me.role })) redirect('/learner/catalog');
   return me;
+}
+
+/** Where each role starts. Cohorts switched off: trainers start on GPU instances, learners on their GPU notebooks. */
+export function homeFor(cRole: string, lpRole?: string): string {
+  if (lpRole === 'manager') return '/manager/team';
+  if (cRole === 'admin') return '/admin/overview';
+  if (cRole === 'instructor') return COHORTS_ENABLED ? '/instructor/cohorts' : '/instructor/gpu';
+  return COHORTS_ENABLED ? '/learner/labs' : '/learner/gpu';
 }

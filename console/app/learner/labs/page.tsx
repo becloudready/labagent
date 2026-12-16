@@ -1,3 +1,4 @@
+import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { Shell } from '@/components/layout/shell';
 import { Empty } from '@/components/ui/empty';
@@ -10,7 +11,8 @@ import { GPU_LAB } from '@/lib/gpu';
 import { AutoRefresh } from '@/components/auto-refresh';
 import { TimeLeft } from '@/components/time-left';
 import { query } from '@/lib/db';
-import { requirePage } from '@/lib/session-page';
+import { homeFor, requirePage } from '@/lib/session-page';
+import { COHORTS_ENABLED } from '@/lib/features';
 import { learnerAccess, listInstances } from '@/lib/services/instances';
 import { money } from '@/lib/services/instances';
 import { formatDateTime } from '@/lib/utils';
@@ -19,6 +21,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function MyLabs() {
   const me = await requirePage(['learner', 'instructor', 'admin']);
+  if (!COHORTS_ENABLED) redirect(homeFor(me.cRole, me.role));                     // cohorts are switched off (lib/features.ts)
   if (me.cRole === 'learner') return <MyClassesView me={me} />;
 
   const all = await listInstances(me);

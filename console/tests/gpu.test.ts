@@ -303,7 +303,7 @@ describe('the session list', () => {
   });
 });
 
-describe('learner links', () => {
+describe('notebook links', () => {
   let pem: string;
   const seal = async (text: string, pub: CryptoKey) => Buffer.from(await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, pub, new TextEncoder().encode(text))).toString('base64');
   async function session(status = 'running') {
@@ -320,7 +320,7 @@ describe('learner links', () => {
   it('gives the owner every link with its own token, URL-encoded, and audits each one', async () => {
     const inst = await session();
     expect(await revealGpuLinks(ins(), inst.id, dec)).toEqual({ links: [
-      { lab: 'lab-01', url: 'https://h/lab-01/lab?token=tok%20one%2F%2B' }, { lab: 'lab-02', url: 'https://h/lab-02/lab?token=tok2' }] });
+      { lab: 'Notebook 1', url: 'https://h/lab-01/lab?token=tok%20one%2F%2B' }, { lab: 'Notebook 2', url: 'https://h/lab-02/lab?token=tok2' }] });
     const events = await query<{ action: string; details: string }>("SELECT action, details FROM events WHERE action = 'credential.reveal'");
     expect(events).toHaveLength(2);
     expect(JSON.stringify(events)).not.toContain('tok2');

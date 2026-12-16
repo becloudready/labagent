@@ -1,5 +1,8 @@
 import { expect, test, type Browser } from '@playwright/test';
 
+const COHORTS = process.env.NEXT_PUBLIC_COHORTS === '1';                                    // lib/features.ts: off by default
+const LEARNER_HOME = COHORTS ? /\/learner\/labs/ : /\/learner\/gpu/;
+
 async function signIn(browser: Browser, role: string, email: string) {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
@@ -35,7 +38,7 @@ test('admin builds the directory, the manager sees only their team, the learner 
 
   const lrn = await signIn(browser, 'learner', 'lee@example.com');
   await lrn.page.goto('/people');
-  await expect(lrn.page).toHaveURL(/\/learner\/labs/);
+  await expect(lrn.page).toHaveURL(LEARNER_HOME);
   const res = await lrn.page.request.get('/api/people');
   expect(res.status()).toBe(404);
 });

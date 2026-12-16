@@ -11,6 +11,8 @@ import { GpuKeyPanel } from '@/components/gpu/gpu-key-panel';
 import { GpuLogLink } from '@/components/gpu/gpu-log-link';
 import { allowedGpuCounts, GPU_CARDS, GPU_LAB, gpuMaxHours, gpuMaxLive, priceCapUsd } from '@/lib/gpu';
 import { requirePage } from '@/lib/session-page';
+import { COHORTS_ENABLED } from '@/lib/features';
+import { ComputeMarketplace } from '@/components/compute/marketplace';
 import { listGpuClasses, listGpuSessions } from '@/lib/services/gpu';
 import { gpuKeyPanel } from '@/lib/services/gpu-key';
 import { listLabs } from '@/lib/services/labs';
@@ -22,9 +24,9 @@ export const dynamic = 'force-dynamic';
 export default async function GpuLabs({ searchParams }: { searchParams: Promise<{ class?: string; card?: string; gpus?: string; cloud?: string; vendor?: string; region?: string; type?: string }> }) {
   const me = await requirePage(['instructor', 'admin']);
   const sp = await searchParams;
-  const classParam = sp.class;
+  const classParam = COHORTS_ENABLED ? sp.class : undefined;
   const initial = { card: sp.card, gpus: Number(sp.gpus) || undefined, cloud: sp.cloud, vendor: sp.vendor, region: sp.region, type: sp.type };     // a machine picked in the marketplace
-  const [sessions, labs, keyPanel, classes] = await Promise.all([listGpuSessions(me), listLabs(), gpuKeyPanel(me), listGpuClasses(me)]);
+  const [sessions, labs, keyPanel, classes] = await Promise.all([listGpuSessions(me), listLabs(), gpuKeyPanel(me), COHORTS_ENABLED ? listGpuClasses(me) : []]);
   const labReady = labs.some(l => l.slug === GPU_LAB);
   const ready = labReady;
   const mine = sessions.filter(s => s.owner_id === me.id).length;
@@ -37,11 +39,12 @@ export default async function GpuLabs({ searchParams }: { searchParams: Promise<
       <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
         <div>
           <h1 className="text-xl font-semibold mb-1">GPU instances</h1>
-          <p className="text-sm text-gray-500">Every learner gets their own JupyterLab on a GPU. Launch picks the cheapest machine that is free right now.</p>
+          <p className="text-sm text-gray-500">Each notebook is its own JupyterLab on a GPU, or on a slice of one. Launch picks the machine you choose below.</p>
         </div>
         {me.cRole === 'admin' && <Link href="/admin/machines" className="text-sm text-azure hover:underline">Notebooks and assignments</Link>}
       </div>
 
+      <section aria-label="Instances">
       <h2 className="text-base font-semibold mb-3">Instances</h2>
       {sessions.length === 0 ? <Empty title="No GPU instances" hint="Launch one below." /> : (
         <div className="bg-white rounded-xl border border-gray-200">
@@ -52,9 +55,9 @@ export default async function GpuLabs({ searchParams }: { searchParams: Promise<
                 <TableRow key={s.id}>
                   <TableCell>
                     <div className="font-medium text-gray-900">{s.gpus > 1 ? `${s.gpus} x ` : ''}{s.card}{s.gpus === 8 && <span className="ml-1.5 text-xs font-normal text-gray-500">full HGX</span>}</div>
-                    <div className="text-xs text-gray-500">{s.learners} slot{s.learners === 1 ? '' : 's'}{s.memory ? `, ${s.memory} each` : ''} - started {formatDateTime(s.created_at)}</div>
-                    {['running', 'idle'].includes(s.status) && <div className="text-xs text-gray-600"><Link href={`/instructor/gpu/${s.id}`} className="text-azure hover:underline">Slots</Link>: {s.slots_assigned} given to learners{s.class_id ? '' : ', give it to a cohort first'}</div>}
-                    {s.class_id && <div className="text-xs text-gray-600">For <Link href={`/instructor/cohorts/${s.class_id}`} className="text-azure hover:underline">{s.class_name}</Link>: each learner opens theirs from My cohorts</div>}
+                    <div className="text-xs text-gray-500">{s.learners} notebook{s.learners === 1 ? '' : 's'}{s.memory ? `, ${s.memory} each` : ''} - started {formatDateTime(s.created_at)}</div>
+                    {COHORTS_ENABLED && ['running', 'idle'].includes(s.status) && <div className="text-xs text-gray-600"><Link href={`/instructor/gpu/${s.id}`} className="text-azure hover:underline">Slots</Link>: {s.slots_assigned} given to learners{s.class_id ? '' : ', give it to a cohort first'}</div>}
+                    {COHORTS_ENABLED && s.class_id && <div className="text-xs text-gray-600">For <Link href={`/instructor/cohorts/${s.class_id}`} className="text-azure hover:underline">{s.class_name}</Link>: each learner opens theirs from My cohorts</div>}
                     {me.cRole === 'admin' && s.owner_email && <div className="text-xs text-gray-400">{s.owner_email}</div>}
                   </TableCell>
                   <TableCell>{[s.cloud, s.region ?? s.location].filter(Boolean).join(' · ')}</TableCell>
@@ -70,13 +73,16 @@ export default async function GpuLabs({ searchParams }: { searchParams: Promise<
                     {!(s.status === 'failed' && !s.hourly_cents) && <div className="text-xs text-gray-500">{s.hourly_cents ? `$${(s.hourly_cents / 100).toFixed(2)}/h` : 'at most'}</div>}
                   </TableCell>
                   <TableCell><GpuSessionActions id={s.id} status={s.status} destroying={s.destroying} canSeeLinks={s.owner_id === me.id} canManage
-                    shareWith={s.class_id ? undefined : classes.filter(c => c.learners <= s.learners)} slots={s.learners} /></TableCell>
+                    shareWith={!COHORTS_ENABLED || s.class_id ? undefined : classes.filter(c => c.learners <= s.learners)} slots={s.learners} /></TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         </div>
       )}
+      </section>
+
+      {me.cRole !== 'admin' && <div className="mt-8"><ComputeMarketplace /></div>}         {/* admins have it on Overview */}
 
       <details id="launch" open={sessions.length === 0 || !!classParam || !!sp.card} className="group mt-8 rounded-xl border border-gray-200 bg-white">
         <summary className="cursor-pointer list-none px-5 py-4 flex items-center justify-between">

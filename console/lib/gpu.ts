@@ -39,10 +39,10 @@ export interface GpuCard {
 export const GPU_CARDS: GpuCard[] = [
   { id: 'h100', name: 'NVIDIA H100', memory: '80 GB', instanceType: 'H100', mode: 'mig', capUsd: 5,
     sizes: [{ id: '1g.10gb', memory: '10 GB', perCard: 7 }, { id: '2g.20gb', memory: '20 GB', perCard: 3 }, { id: '3g.40gb', memory: '40 GB', perCard: 2 }],
-    note: 'Each learner gets their own slice of the card. One cannot see or slow down another.' },
+    note: 'Each notebook gets its own slice of the card. One cannot see or slow down another.' },
   { id: 'rtx5090', name: 'NVIDIA RTX 5090', memory: '32 GB', instanceType: 'RTX5090', mode: 'shared', capUsd: 1.5,
     sizes: [{ id: 'shared', memory: '32 GB, shared', perCard: 8 }],
-    note: 'This card cannot be split. Every learner shares all 32 GB with no isolation, so keep the group small: one learner can use it all and make the others run out of memory.' },
+    note: 'This card cannot be split. Every notebook shares all 32 GB with no isolation, so keep the number small: one notebook can use it all and make the others run out of memory.' },
 ];
 
 export function cardById(id: string): GpuCard | undefined { return GPU_CARDS.find(c => c.id === id); }
@@ -65,10 +65,10 @@ export function gpuCardFor(gpuType: string, vramGb: number | null, migPerGpu: nu
   const memory = vramGb ? `${vramGb} GB` : 'memory unknown';
   if (migPerGpu && migPerGpu > 1) {
     return { id, name, memory, instanceType: gpuType, mode: 'mig', capUsd: DEFAULT_CAP_USD, sizes: [{ id: 'auto', memory: 'smallest slice', perCard: migPerGpu }],
-      note: 'Each learner gets their own slice of the card, the smallest this GPU offers. One cannot see or slow down another.' };
+      note: 'Each notebook gets its own slice of the card, the smallest this GPU offers. One cannot see or slow down another.' };
   }
   return { id, name, memory, instanceType: gpuType, mode: 'shared', capUsd: DEFAULT_CAP_USD, sizes: [{ id: 'shared', memory: `${memory}, shared`, perCard: 4 }],
-    note: 'This card is not split. Every learner shares its memory with no isolation, so keep the group small: one learner can use it all.' };
+    note: 'This card is not split. Every notebook shares its memory with no isolation, so keep the number small: one notebook can use it all.' };
 }
 
 /** How many GPUs of the card go on one machine. Eight is a full HGX server. */

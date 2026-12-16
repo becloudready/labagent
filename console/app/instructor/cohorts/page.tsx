@@ -1,11 +1,12 @@
+import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { Shell } from '@/components/layout/shell';
 import { Empty } from '@/components/ui/empty';
 import { Badge, StatusBadge } from '@/components/ui/badge';
 import { ProgressBar } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { requirePage } from '@/lib/session-page';
-import { ComputeMarketplace } from '@/components/compute/marketplace';
+import { homeFor, requirePage } from '@/lib/session-page';
+import { COHORTS_ENABLED } from '@/lib/features';
 import { listCohorts } from '@/lib/services/cohorts';
 import { money } from '@/lib/services/instances';
 import { formatDateTime } from '@/lib/utils';
@@ -15,6 +16,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function Cohorts() {
   const me = await requirePage(['instructor', 'admin']);
+  if (!COHORTS_ENABLED) redirect(homeFor(me.cRole, me.role));                     // cohorts are switched off (lib/features.ts)
   const cohorts = await listCohorts(me);
   return (
     <Shell role={me.cRole} email={me.email} lpRole={me.role} name={[me.first_name, me.last_name].filter(Boolean).join(" ")}>
@@ -22,7 +24,6 @@ export default async function Cohorts() {
         <h1 className="text-xl font-semibold">Cohorts</h1>
         <Link href="/instructor/cohorts/new" className="inline-flex h-9 items-center rounded-lg bg-azure px-4 text-sm font-medium text-white hover:bg-azure-700">New cohort</Link>
       </div>
-      <ComputeMarketplace />
       {cohorts.length === 0
         ? <Empty title="No cohorts yet" hint="Create one to enroll learners and launch their labs together." />
         : (

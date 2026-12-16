@@ -6,6 +6,7 @@ import { ColumnChart } from '@/components/charts/column-chart';
 import { SegmentBar } from '@/components/charts/segment-bar';
 import { BarList } from '@/components/charts/bar-list';
 import { requirePage } from '@/lib/session-page';
+import { COHORTS_ENABLED } from '@/lib/features';
 import { ComputeMarketplace } from '@/components/compute/marketplace';
 import { dashboard, SPEND_GROUPS, SPEND_LABEL } from '@/lib/services/dashboard';
 import { dollars, SERIES } from '@/lib/charts';
@@ -27,7 +28,7 @@ export default async function Overview({ searchParams }: { searchParams: Promise
       <div className="flex flex-wrap items-end justify-between gap-3 mb-5">
         <div>
           <h1 className="text-xl font-semibold">Overview</h1>
-          <p className="text-sm text-gray-500">Every lab, cohort and GPU session, across all clouds.</p>
+          <p className="text-sm text-gray-500">Every instance and lab, across all clouds.</p>
         </div>
         <nav aria-label="Period" className="inline-flex rounded-lg border border-gray-200 bg-white p-0.5 text-sm">
           {RANGES.map(n => (
@@ -60,9 +61,9 @@ export default async function Overview({ searchParams }: { searchParams: Promise
         </Card>
         <div className="lg:col-span-2 grid gap-4 sm:grid-cols-2">
           <StatCard title="GPU instances running" value={k.liveGpu} subtitle={`${k.liveLabs} lab${k.liveLabs === 1 ? '' : 's'} running in all`} color="blue" />
-          <StatCard title="Learner slots" value={k.slots.total} subtitle={`${k.slots.assigned} given, ${k.slots.opened} opened, ${k.slots.free} free`} color="indigo" />
-          <StatCard title="Cohorts running" value={k.classesRunning} subtitle={`${k.learners} learner${k.learners === 1 ? '' : 's'} enrolled`} color="green" />
-          <StatCard title="Launches" value={k.launches} subtitle={k.failedLaunches ? `${k.failedLaunches} did not start` : 'all started'} color={k.failedLaunches ? 'amber' : 'green'} />
+          <StatCard title="Notebooks" value={k.slots.total} subtitle={`${k.slots.assigned} given, ${k.slots.opened} opened, ${k.slots.free} free`} color="indigo" />
+          {COHORTS_ENABLED && <StatCard title="Cohorts running" value={k.classesRunning} subtitle={`${k.learners} learner${k.learners === 1 ? '' : 's'} enrolled`} color="green" />}
+          <div className={COHORTS_ENABLED ? 'contents' : 'sm:col-span-2 grid'}><StatCard title="Launches" value={k.launches} subtitle={k.failedLaunches ? `${k.failedLaunches} did not start` : 'all started'} color={k.failedLaunches ? 'amber' : 'green'} /></div>
         </div>
       </div>
 
@@ -80,8 +81,8 @@ export default async function Overview({ searchParams }: { searchParams: Promise
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2 mb-4">
-        <ChartCard title="Learner slots" note={`${k.slots.total} slots across ${k.liveGpu} running GPU session${k.liveGpu === 1 ? '' : 's'}.`}>
-          <SegmentBar label="Learner slots" total={k.slots.total} empty="No GPU session is running. Slots appear here when one is." segments={[
+        <ChartCard title="Notebooks" note={`${k.slots.total} notebooks across ${k.liveGpu} running GPU session${k.liveGpu === 1 ? '' : 's'}.`}>
+          <SegmentBar label="Notebooks" total={k.slots.total} empty="No GPU instance is running. Notebooks appear here when one is." segments={[
             { name: 'Opened', value: k.slots.opened, tone: 'good' },
             { name: 'Given, not opened', value: assignedUnopened, tone: 'warn' },
             { name: 'Free', value: k.slots.free, tone: 'idle' },
@@ -97,12 +98,12 @@ export default async function Overview({ searchParams }: { searchParams: Promise
         </ChartCard>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <ChartCard title="Cohort budgets" note="Estimated spend against each cohort's cap.">
+      <div className={COHORTS_ENABLED ? 'grid gap-4 lg:grid-cols-2' : 'grid gap-4'}>
+        {COHORTS_ENABLED && <ChartCard title="Cohort budgets" note="Estimated spend against each cohort's cap.">
           <BarList label="Cohort budgets" rows={d.classes.map(c => ({
             name: c.name, value: c.spent_cents, max: c.cap_cents, text: `${dollars(c.spent_cents)} of ${dollars(c.cap_cents)}`, hint: `${c.learners} learners`,
           }))} />
-        </ChartCard>
+        </ChartCard>}
         <ChartCard title="Recent activity" note="Who did what, newest first.">
           {d.recent.length === 0 ? <p className="text-sm text-gray-500">Nothing yet.</p> : (
             <ul className="m-0 p-0 list-none divide-y divide-gray-100">

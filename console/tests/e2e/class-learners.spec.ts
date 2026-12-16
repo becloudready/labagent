@@ -11,6 +11,9 @@ async function signIn(browser: Browser, role: string, email: string) {
 }
 const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
+// Cohorts are switched off by default (lib/features.ts). Run with NEXT_PUBLIC_COHORTS=1 to test them.
+test.skip(process.env.NEXT_PUBLIC_COHORTS !== '1', 'cohorts are switched off');
+
 test('a trainer adds a learner to a cohort that exists and removes them again', async ({ browser }) => {
   const learner = await signIn(browser, 'learner', LEARNER);          // signs in first, so adding them links the enrollment at once
   const trainer = await signIn(browser, 'trainer', TRAINER);

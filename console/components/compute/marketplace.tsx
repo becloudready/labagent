@@ -153,8 +153,8 @@ function Market({ inv }: { inv: Inventory }) {
       )}
       {types.length > CARDS_SHOWN && <button type="button" className="text-sm text-azure hover:underline mb-4" onClick={() => setAllCards(x => !x)}>{allCards ? 'Show fewer' : `Show all ${types.length} GPU types`}</button>}
 
-      <h3 className="font-medium mt-4 mb-1">Instances</h3>
-      <p className="text-sm text-gray-500 mb-3">Every matching machine across providers. A green size above, or Launch here, opens Launch instance with that machine picked.</p>
+      <h3 className="font-medium mt-4 mb-1">Available machines</h3>
+      <p className="text-sm text-gray-500 mb-3">Every matching machine across providers. A green size above, or Launch on a row, opens the launch form with that machine already picked.</p>
       <div className="relative mb-2">
         <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
         <input type="search" aria-label="Search GPUs, providers, regions" placeholder="Search GPUs, providers, sources, regions" value={f.text} onChange={e => set('text', e.target.value)}

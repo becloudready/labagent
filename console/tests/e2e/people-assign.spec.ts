@@ -4,6 +4,9 @@ import { expect, test } from '@playwright/test';
 const fixture = (name: string) => join(process.cwd(), 'tests', 'fixtures', name);
 const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
+// Cohorts are switched off by default (lib/features.ts). Run with NEXT_PUBLIC_COHORTS=1 to test them.
+test.skip(process.env.NEXT_PUBLIC_COHORTS !== '1', 'cohorts are switched off');
+
 test('an admin imports people from an Excel file, ticks them and adds them to a cohort, then adds a cohort list from Excel', async ({ browser }) => {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();

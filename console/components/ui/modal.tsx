@@ -41,6 +41,8 @@ export function Modal({ open, onClose, title, children, size = 'md', className }
         onClick={onClose}
       />
       <div
+        role="dialog"
+        aria-modal="true"
         className={cn(
           'relative w-full bg-white rounded-2xl shadow-2xl flex flex-col max-h-[90vh]',
           sizeClasses[size],

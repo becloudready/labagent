@@ -1,4 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+
+const COHORTS = process.env.NEXT_PUBLIC_COHORTS === '1';                                    // lib/features.ts: off by default
+const LEARNER_HOME = COHORTS ? /\/learner\/labs/ : /\/learner\/gpu/;
 import { execSync } from 'child_process';
 
 async function signIn(browser: Browser, role: string, email: string) {
@@ -22,7 +25,7 @@ test('the admin overview shows spend, slots and budgets, and is closed to a trai
     await expect(page.getByRole('img', { name: /^Estimated spend per day/ })).toBeVisible();
     await expect(page.getByRole('img', { name: /^Launches per day/ })).toBeVisible();
     await expect(page.getByText('Nebius', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('RAG Engineering, Cohort 4 (demo)')).toBeVisible();          // class budgets
+    await expect(page.getByText('RAG Engineering, Cohort 4 (demo)')).toHaveCount(COHORTS ? 1 : 0);   // cohort budgets, shown only while cohorts are on
     await expect(page.getByText('Created cohort Fall GPU Bootcamp (demo)')).toBeVisible();    // recent activity, in plain words
     await page.getByText('Table view').first().click();
     await expect(page.getByRole('table').first()).toBeVisible();
@@ -60,23 +63,23 @@ test('machine size: a trainer picks up to two GPUs, an admin can rent a full HGX
   const ada = await signIn(browser, 'super_admin', 'ada.size@example.com');
   const page = ada.page;
   await page.goto('/instructor/gpu');
-  await page.getByLabel('Machine size').selectOption({ label: '8 GPUs, full HGX (56 slots)' });
-  await expect(page.getByText('Up to 56 on 8 GPUs')).toBeVisible();
-  await page.getByLabel('Learners').fill('57');
+  await page.getByLabel('Machine size').selectOption({ label: '8 GPUs, full HGX (56 notebooks)' });
+  await expect(page.getByText('One JupyterLab each, up to 56 on 8 GPUs')).toBeVisible();
+  await page.getByLabel('Notebooks').fill('57');
   await expect(page.getByText('1 to 56')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Launch', exact: true })).toBeDisabled();
-  await page.getByLabel('Learners').fill('50');
-  await expect(page.getByText(/50 learners on 8 NVIDIA H100s \(a full HGX machine\)/)).toBeVisible();
+  await page.getByLabel('Notebooks').fill('50');
+  await expect(page.getByText(/50 notebooks on 8 NVIDIA H100s \(a full HGX machine\)/)).toBeVisible();
   await expect(page.getByText(/up to \$40\.00 an hour/)).toBeVisible();
   await shot(page, 'gpu-launch-hgx');
   await page.getByRole('button', { name: 'Launch', exact: true }).click();
-  const row = page.getByRole('row', { name: /8 x NVIDIA H100/ });
+  const row = page.getByRole('region', { name: 'Instances', exact: true }).getByRole('row', { name: /8 x NVIDIA H100/ });
   await expect(row.getByText('Running')).toBeVisible({ timeout: 30_000 });
   await expect(row).toContainText('full HGX');
-  await expect(row).toContainText('50 slots');
+  await expect(row).toContainText('50 notebooks');
 
   await row.getByRole('button', { name: 'Destroy' }).click();
   await page.getByRole('button', { name: 'Destroy 1 lab' }).click();
-  await expect(page.getByRole('row', { name: /8 x NVIDIA H100/ })).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByRole('region', { name: 'Instances', exact: true }).getByRole('row', { name: /8 x NVIDIA H100/ })).toHaveCount(0, { timeout: 30_000 });
   await ada.ctx.close();
 });
