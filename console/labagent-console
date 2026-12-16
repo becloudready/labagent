@@ -1,0 +1,69 @@
+#!/bin/sh
+# labagent console on one machine. Run from this directory.
+#   ./labagent-console up         build, copy the labagent CLI's keys from ~/.labagent, start (labagent.env is optional)
+#   ./labagent-console down       destroy every lab the console started, wait until the clouds confirm, then stop
+#   ./labagent-console password   print the admin password made on first start
+#   ./labagent-console backup DIR copy the data volume (database, keys, labagent state) to DIR as a tar file
+#   ./labagent-console logs       follow the server log
+set -eu
+cd "$(dirname "$0")"
+DC="docker compose"
+
+case "${1:-}" in
+  up)
+    [ ! -f labagent.env ] || chmod 600 labagent.env
+    $DC build
+    # The CLI's setup, read from ~/.labagent only (docker/import-cli.py lists the files). Copied, not mounted: the container's user
+    # cannot read your 0600 files through a mount, and the rest of ~/.labagent stays out. Rerun up after changing a key.
+    paths=$(python3 -I docker/import-cli.py paths)
+    found=""; for f in $paths; do if [ -f "$HOME/$f" ]; then found="$found  ~/$f\n"; fi; done
+    python3 -I docker/import-cli.py tar | $DC run --rm -T --no-deps --entrypoint sh console -c \
+      "mkdir -p /data/.labagent/keys && chmod 700 /data/.labagent /data/.labagent/keys && cd /data && rm -f $paths && tar -xf - --no-same-owner"
+    if [ -n "$found" ]; then printf 'Using from ~/.labagent:\n%b' "$found"; else echo "Nothing found in ~/.labagent: GPU launches need labagent set up first (see docs/gpu-notebooks.md)." >&2; fi
+    $DC up -d
+    echo "Started: http://localhost:3000 (or PUBLIC_URL). Sign in as $(grep -s '^CONSOLE_ADMIN_EMAILS=.' labagent.env | cut -d= -f2- || true)$(grep -qs '^CONSOLE_ADMIN_EMAILS=.' labagent.env || echo admin@labagent.test) with ./labagent-console password"
+    ;;
+  down)
+    if [ -z "$($DC ps -q console 2>/dev/null)" ]; then echo "The console is not running."; exit 0; fi
+    echo "Destroying every lab the console started. This waits for the clouds; it can take several minutes."
+    $DC exec -T console sh -c 'rm -f "$CONSOLE_DATA_DIR/teardown.stuck"; : > "$CONSOLE_DATA_DIR/teardown.request"'      # empty: the console stamps the start time
+    waited=0
+    until $DC exec -T console sh -c 'test -f "$CONSOLE_DATA_DIR/teardown.done"' 2>/dev/null; do
+      sleep 10; waited=$((waited + 10))
+      if $DC exec -T console sh -c 'test -f "$CONSOLE_DATA_DIR/teardown.stuck"' 2>/dev/null; then
+        echo "These labs could not be destroyed after 3 tries. The console keeps running so nothing is lost:" >&2
+        $DC exec -T console sh -c 'cat "$CONSOLE_DATA_DIR/teardown.stuck"' >&2
+        echo "Fix the cause (a key, a quota), or remove them in the cloud's own console, then run ./labagent-console down again." >&2
+        exit 1
+      fi
+      if [ $((waited % 60)) -eq 0 ]; then echo "  still destroying ($((waited / 60)) min)"; fi
+      if [ "$waited" -ge 3600 ]; then
+        echo "Not finished after an hour. The console keeps running so nothing is lost: check the Jobs page, fix the failure, then run down again." >&2
+        exit 1
+      fi
+    done
+    $DC stop
+    echo "Every lab is destroyed and the console is stopped. Data is kept in the labagent-data volume."
+    ;;
+  password)
+    $DC exec -T console cat /data/keys/admin_password && echo
+    ;;
+  backup)
+    dest="${2:?usage: ./labagent-console backup DIR}"
+    mkdir -p "$dest"
+    out="$dest/labagent-console-$(date -u +%Y%m%dT%H%M%SZ).tar"
+    # The database is copied with SQLite's online backup, so a backup taken while jobs run is still consistent.
+    (umask 077; $DC exec -T console sh -c '
+      cd /app && node -e "new (require(\"better-sqlite3\"))(\"/data/console.sqlite\", { readonly: true }).backup(\"/tmp/console.sqlite\").then(() => process.exit(0), e => { console.error(e.message); process.exit(1); })" &&
+      tar -C /data --exclude=./console.sqlite --exclude=./console.sqlite-wal --exclude=./console.sqlite-shm --exclude=./worker.lock --exclude=./tmp -cf - . -C /tmp console.sqlite;
+      status=$?; rm -f /tmp/console.sqlite; exit $status' > "$out")
+    echo "Wrote $out. It holds the private key that opens every stored login: keep it as safe as labagent.env."
+    ;;
+  logs)
+    $DC logs -f console
+    ;;
+  *)
+    sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
+    exit 2
+    ;;
+esac

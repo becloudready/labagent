@@ -1,0 +1,170 @@
+{
+ "packs": [
+  {
+   "id": "rag-ide",
+   "title": "Browser IDE lab",
+   "summary": "A web IDE for each learner.",
+   "platforms": [
+    "local"
+   ],
+   "cost_tier": "free",
+   "params": [
+    {
+     "name": "platform",
+     "default": "local",
+     "help": "",
+     "required": false
+    },
+    {
+     "name": "hours",
+     "default": 4,
+     "help": "",
+     "required": false
+    },
+    {
+     "name": "learners",
+     "default": "1",
+     "help": "",
+     "required": false
+    },
+    {
+     "name": "show_passwords",
+     "default": "auto",
+     "help": "",
+     "required": false
+    }
+   ]
+  },
+  {
+   "id": "gpu-notebooks",
+   "title": "GPU notebooks: one JupyterLab per GPU slice",
+   "summary": "Rent a GPU VM and give each MIG slice its own JupyterLab",
+   "platforms": [
+    "shadeform"
+   ],
+   "cost_tier": "metered",
+   "params": [
+    {
+     "name": "cloud",
+     "default": null,
+     "help": "",
+     "required": false
+    },
+    {
+     "name": "instance_type",
+     "default": null,
+     "help": "",
+     "required": false
+    },
+    {
+     "name": "vendor",
+     "default": null,
+     "help": "",
+     "required": false
+    },
+    {
+     "name": "region",
+     "default": null,
+     "help": "",
+     "required": false
+    },
+    {
+     "name": "location",
+     "default": null,
+     "help": "",
+     "required": false
+    },
+    {
+     "name": "max_price",
+     "default": null,
+     "help": "",
+     "required": false
+    },
+    {
+     "name": "os",
+     "default": null,
+     "help": "",
+     "required": false
+    },
+    {
+     "name": "ssh_key_id",
+     "default": null,
+     "help": "",
+     "required": false
+    },
+    {
+     "name": "ssh_key_file",
+     "default": null,
+     "help": "",
+     "required": false
+    },
+    {
+     "name": "hours",
+     "default": null,
+     "help": "",
+     "required": false
+    },
+    {
+     "name": "mode",
+     "default": null,
+     "help": "",
+     "required": false
+    },
+    {
+     "name": "mig_profile",
+     "default": null,
+     "help": "",
+     "required": false
+    },
+    {
+     "name": "labs",
+     "default": null,
+     "help": "",
+     "required": false
+    },
+    {
+     "name": "image",
+     "default": null,
+     "help": "",
+     "required": false
+    },
+    {
+     "name": "tls",
+     "default": null,
+     "help": "",
+     "required": false
+    },
+    {
+     "name": "domain",
+     "default": null,
+     "help": "",
+     "required": false
+    },
+    {
+     "name": "hostname",
+     "default": null,
+     "help": "",
+     "required": false
+    },
+    {
+     "name": "login_user",
+     "default": null,
+     "help": "",
+     "required": false
+    },
+    {
+     "name": "show_passwords",
+     "default": null,
+     "help": "",
+     "required": false
+    },
+    {
+     "name": "login_sudo",
+     "default": null,
+     "help": "",
+     "required": false
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,66 @@
+name: console
+# The web console (console/). Public repo, untrusted PRs: pull_request only (never pull_request_target), no secrets, read-only token,
+# hosted runners only. Third-party actions are pinned to a commit; Dependabot proposes updates.
+on:
+  pull_request:
+    paths: ["console/**", "labagent/**", "pyproject.toml", ".github/workflows/console.yml"]
+  push:
+    branches: [main]
+    paths: ["console/**", "labagent/**", "pyproject.toml", ".github/workflows/console.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: console-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: console
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: console/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build             # before the tests: one of them scans the browser bundles for server secrets
+      - run: npm test
+      - name: No known high or critical vulnerabilities in what ships
+        run: npm audit --omit=dev --audit-level=high
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      # Pull public images anonymously: the runner's own Docker login is refused by Docker Hub (401), and nothing here needs one.
+      - name: Build
+        run: |
+          export DOCKER_CONFIG="$RUNNER_TEMP/docker-anonymous"
+          mkdir -p "$DOCKER_CONFIG"
+          docker build -f console/Dockerfile -t labagent-console:ci .
+      - name: Starts, makes its secrets, loads the catalog, serves sign-in, runs as a non-root user
+        run: |
+          set -euo pipefail
+          printf 'CONSOLE_ADMIN_EMAILS=admin@example.com\nPUBLIC_URL=http://localhost:3000\n' > ci.env
+          docker run -d --name console-ci --env-file ci.env -p 127.0.0.1:3000:3000 --read-only --tmpfs /tmp --cap-drop ALL \
+            --security-opt no-new-privileges:true labagent-console:ci
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:3000/api/health && break; sleep 2; done
+          docker logs console-ci 2>&1 | grep -q "lab(s) in the catalog"
+          [ "$(docker exec console-ci id -u)" = "10001" ]
+          [ "$(docker exec console-ci stat -c %a /data/keys/credentials_private.pem)" = "600" ]
+          curl -fsS -o /dev/null http://127.0.0.1:3000/login
+          ! docker logs console-ci 2>&1 | grep -E "BEGIN .*PRIVATE KEY|$(docker exec console-ci cat /data/keys/admin_password)"
+      - if: always()
+        run: docker rm -f console-ci >/dev/null 2>&1 || true

@@ -1,0 +1,20 @@
+# Build context is the repository root. Send only what the image needs: never local data, keys, settings or caches.
+**
+!pyproject.toml
+!MANIFEST.in
+!README.md
+!LICENSE
+!labagent/**
+!console/**
+console/node_modules
+console/.next
+console/.data
+console/.env*
+console/labagent.env
+console/test-results
+console/playwright-report
+**/__pycache__
+**/*.pyc
+**/.terraform
+**/*.tfstate*
+**/*.pem
