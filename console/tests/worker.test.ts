@@ -115,7 +115,7 @@ describe('the labagent process', () => {
   const doc = { run_id: 'job-1', command: 'launch', learners: [{ learner_id: 'l1', username: 'student1' }] };
 
   it('runs labagent with the job file, reads the result, and removes the job file afterwards', async () => {
-    const o = opts(fakeLabagent(`stat -f %Lp "$JOB" 2>/dev/null || stat -c %a "$JOB"; echo '{"command":"launch","status":"ok"}' > "$OUT"`));
+    const o = opts(fakeLabagent(`stat -c %a "$JOB" 2>/dev/null || stat -f %Lp "$JOB"; echo '{"command":"launch","status":"ok"}' > "$OUT"`));
     const r = await execLabagent(doc, o);
     expect(r.envelope.status).toBe('ok');
     expect(r.log.trim()).toBe('600');                 // the roster file was readable by its owner only
@@ -137,7 +137,7 @@ describe('the labagent process', () => {
   it('never hands the console secrets to labagent', async () => {
     vi.stubEnv('JWT_SECRET', 'j'.repeat(40)); vi.stubEnv('CREDENTIALS_PRIVATE_KEY', 'PRIVATE'); vi.stubEnv('CONSOLE_ADMIN_PASSWORD', 'p'.repeat(20));
     vi.stubEnv('SHADEFORM_API_KEY', 'sk'); vi.stubEnv('LABAGENT_ALLOWED_ACCOUNTS', '123456789012');
-    const r = await execLabagent(doc, opts(fakeLabagent(`env > "$OUT.env"; cp "$OUT.env" /dev/stderr; echo '{"command":"launch","status":"ok"}' > "$OUT"`)));
+    const r = await execLabagent(doc, opts(fakeLabagent(`env > "$OUT.env"; cat "$OUT.env" >&2; echo '{"command":"launch","status":"ok"}' > "$OUT"`)));
     expect(r.log).toContain('SHADEFORM_API_KEY=sk');
     expect(r.log).toContain('LABAGENT_ALLOWED_ACCOUNTS=');
     for (const k of ['JWT_SECRET', 'CREDENTIALS_PRIVATE_KEY', 'CONSOLE_ADMIN_PASSWORD']) expect(r.log).not.toContain(`${k}=`);
