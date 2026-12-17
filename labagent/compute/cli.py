@@ -151,12 +151,18 @@ def offers_text(cloud: str, offers: List[Offer], total: int, show_all: bool, s: 
         flags = " ".join(f"{first_class[k]} {shlex.quote(_clean(v))}" for k, v in p.items() if k in first_class)
         flags += "".join(f" --param {shlex.quote(f'{k}={_clean(v)}')}" for k, v in p.items() if k not in first_class)   # it is pasted into a shell
         keys = f"labagent ssh-key list --cloud {shlex.quote(_clean(cloud))}"
+        prov_class = providers.PROVIDERS.get(cloud)
+        key_list = prov_class is None or getattr(prov_class, "key_registry", True)
         if first.kind == "container":
             lines.append("\nNext, for the first available row (a container: no Docker or MIG, so one JupyterLab on the whole GPU):\n  "
                          + s(f"labagent instance create <name> {flags}", "cyan"))
-        else:
+        elif key_list:
             lines.append(f"\nNext, for the first available row (pick an os above; ssh_key_id from `{keys}`):\n  "
                          + s(f"labagent instance create <name> {flags} --param os=<image> --param ssh_key_id=<id>", "cyan"))
+        else:
+            lines.append("\nNext, for the first available row (pick an os above; the public half of your key file is installed on the VM when it is created):\n  "
+                         + s(f"labagent instance create <name> {flags} --param os=<image>", "cyan"))
+        if first.kind != "container":
             lines.append("A VM can be split into MIG slices, one JupyterLab each (the default, --mode mig), or give one JupyterLab the whole VM: add --mode whole.")
     lines.append(s("LABS = MIG slices at the smallest size, an estimate; - means unknown. Capacity changes within minutes.", "gray"))
     return "\n".join(lines)
@@ -181,7 +187,8 @@ def clouds_text(clouds: List[Dict[str, Any]], s: Optional[Style] = None, dot: st
     for c in clouds:
         cred = c["credentials"]
         where = f"{cred['env_var']} or [{cred['section']}] in {cred['file']}" + (f" or put it in {cred['key_file']}" if cred.get("key_file") else "")
-        key = f"set ({cred['source']})" if cred["configured"] else f"missing: set {where}"
+        missing = f"missing: set {where}" if cred.get("env_var") else f"missing: install the `{cred.get('cli') or c['id']}` command line tool and log in"
+        key = f"set ({cred['source']})" if cred["configured"] else missing
         rows.append([_clean(c["id"]), _clean(c["title"]), _clean(", ".join(x.replace("_", "-") for x in c["capabilities"])) or "-", _clean(key)])
     return top + _table(rows, ["CLOUD", "NAME", "CAN", "KEY"], _painter(s) if s.on else None)
 
@@ -297,7 +304,8 @@ def _run(args, kind: str, con: Console):
 
 def _offers_everywhere(args, query: OfferQuery, s: Style, dot: str):
     """No --cloud: ask every cloud whose API key is set and merge the offers, cheapest first. One cloud failing is a warning, not an error."""
-    configured = [c for c in providers.catalog() if c["credentials"]["configured"] and "offers" in c["capabilities"]]
+    named_only = sorted(c for c, k in providers.PROVIDERS.items() if not getattr(k, "auto_pick", True))      # aws, azure, gcp: list them with --cloud
+    configured = [c for c in providers.catalog() if c["credentials"]["configured"] and "offers" in c["capabilities"] and c["id"] not in named_only]
     if not configured:
         raise ComputeError(f"no cloud has an API key set, so there is nothing to search. Available: {', '.join(sorted(providers.PROVIDERS))}. "
                            "Set a key (see: labagent cloud list) or name one with --cloud")
@@ -312,9 +320,11 @@ def _offers_everywhere(args, query: OfferQuery, s: Style, dot: str):
             searched.append(c["id"])
         except ComputeError as e:
             warnings.append(f"{c['id']}: {e}")
-    skipped = [c["id"] for c in providers.catalog() if c not in configured]
+    skipped = [c["id"] for c in providers.catalog() if c not in configured and c["id"] not in named_only]
     if skipped:
         warnings.append("not searched (no API key): " + ", ".join(skipped))
+    if named_only:
+        warnings.append("not searched (name them with --cloud): " + ", ".join(named_only))
     for w in warnings:
         print(f"warning: {w}", file=sys.stderr)
     rows.sort(key=lambda r: (not r[1].available, r[1].hourly_usd))

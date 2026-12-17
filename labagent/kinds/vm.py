@@ -117,31 +117,37 @@ class GpuNotebooks(Kind):
     store = STORE_ID
     title = "GPU VM: one JupyterLab per GPU slice"
     summary = "A rented GPU VM; each MIG slice (or the whole VM) gets its own JupyterLab"
-    platforms = ("shadeform", "lambda", "nebius")
+    platforms = ("shadeform", "lambda", "nebius", "aws", "azure", "gcp")
     skip_containers = True                  # mode mig and shared need Docker and root on a VM; the container kind turns this off
     cost_tier = "metered"
     default_name = "gpu"
     params = [
         Param("cloud", "shadeform", f"Whose API to call: {', '.join(sorted(platforms))}, or auto: ask every cloud that has a key here and take the cheapest "
-              "machine of this shape (its cloud must also have your SSH key). With auto leave vendor and region out; location narrows it"),
+              "machine of this shape (its cloud must also have your SSH key). With auto leave vendor and region out; location narrows it. "
+              "auto never picks aws, azure or gcp: their GPU quota is per account and region, so name them"),
         Param("instance_type", "H100", "The cloud's GPU shape, e.g. H100 (one GPU) or H100x8 (eight). A cloud's own names also work: gpu_1x_h100_pcie (lambda), "
-                                       "gpu-h100-sxm/1gpu-16vcpu-200gb (nebius: platform/preset)"),
+                                       "gpu-h100-sxm/1gpu-16vcpu-200gb (nebius: platform/preset), g6.xlarge (aws), Standard_NC4as_T4_v3 (azure), "
+                                       "g2-standard-8 or n1-standard-8+t4 (gcp)"),
         Param("vendor", None, "shadeform only: the datacenter company behind the offer, e.g. scaleway. Leave out to list what is available"),
-        Param("region", None, "The region: on shadeform that vendor's, e.g. paris-france-1; on lambda e.g. us-west-3; on nebius the region of the project (NEBIUS_PROJECT_ID), e.g. eu-north1"),
+        Param("region", None, "The region: on shadeform that vendor's, e.g. paris-france-1; on lambda e.g. us-west-3; on nebius the region of the project (NEBIUS_PROJECT_ID), e.g. eu-north1; "
+                            "on aws e.g. us-east-1, on azure e.g. eastus, on gcp a zone (us-east4-c) or a region (its cheapest zone). aws, azure and gcp default to "
+                            "their command line tool's configured region"),
         Param("location", "", "Leave vendor and region out and set this instead: any | europe | north-america | asia-pacific. "
                               "The cheapest available machine of this instance_type there is picked"),
         Param("max_price", 0, "Most you will pay, in dollars per hour. Used when picking by location: dearer offers are ignored. 0 = no limit"),
-        Param("os", None, "VM image from the cloud's list, e.g. ubuntu24.04_cuda13.0_shade_os (default: the cloud's)"),
+        Param("os", None, "VM image from the cloud's list, e.g. ubuntu24.04_cuda13.0_shade_os (default: the cloud's). aws, azure, gcp: ubuntu24.04 or ubuntu22.04 "
+                         "(a GPU image with the NVIDIA driver), or an AMI id, an Azure image URN or a Google image family"),
         Param("ssh_key_id", None, "Optional. Leave it out to use your one shared key: the launch finds it in the cloud account by the fingerprint of the private "
                                   "key file (make it once for every cloud: `labagent ssh-key add --cloud all --name labagent`). Set it to pick a "
                                   "different key by id: see `labagent ssh-key list`. Never the account's default key, whose private half you do not hold. "
-                                  "Not used on nebius, which has no key list: the key is installed on the VM when it is created"),
+                                  "Not used on nebius, aws, azure or gcp, which have no key list: the key is installed on the VM when it is created"),
         Param("ssh_key_file", None, "The private key file to log in with. Default: the LABAGENT_SSH_KEY_FILE environment variable, then "
                                     "~/.labagent/keys/labagent_ed25519 if it exists. It is checked against the key in the account before anything is rented"),
         Param("keep_on_failure", "no", "yes | no. no deletes the VM when the launch fails, so a broken launch does not keep billing. "
                                        "yes leaves it running to debug (you pay until you destroy it, or `hours` ends)"),
-        Param("hours", 4, "shadeform deletes the VM after this many hours (1 to 72), whatever happens to this tool. lambda and nebius have no such setting: "
-                          "there it only sets the planned end shown in the report, and you must run destroy"),
+        Param("hours", 4, "shadeform and gcp delete the VM after this many hours (1 to 72), whatever happens to this tool; aws shuts it down from inside "
+                          "the VM, which terminates it. lambda, nebius and azure have no such setting: there it only sets the planned end shown in the report, "
+                          "and you must run delete"),
         Param("mode", "mig", "mig: split each GPU into hardware-isolated MIG slices, one JupyterLab per slice (H100, H200, A100). "
                              "whole: no split, ONE JupyterLab that sees every GPU of the VM. "
                              "shared: several labs share the whole GPU with no isolation, for GPUs without MIG such as the RTX 5090 (needs labs)"),
@@ -237,6 +243,8 @@ class GpuNotebooks(Kind):
         if cloud == "auto":
             raise StepError("cloud=auto was not decided yet: no VM was created by this run. Destroy looks for it in every cloud")
         prov = ctx.services["provider"](cloud)
+        if hasattr(prov, "region_hint"):
+            prov.region_hint = ctx.params["region"] or ctx.state.get("region") or None     # aws, azure, gcp: where to look for a VM by name
         for w in getattr(prov, "warnings", []):
             ctx.log(f"  warning: {w}")
         return prov
@@ -420,9 +428,11 @@ class GpuNotebooks(Kind):
         best = self._best(ctx, prov, self._cloud(ctx))
         return {"vendor": best.vendor, "region": best.region, "os": ctx.params["os"] or providers.best_os(best.os_options) or ""}
 
-    def _auto_clouds(self):
-        """The clouds cloud=auto asks, and destroy searches when it does not know the cloud."""
-        return sorted(c for c, k in providers.PROVIDERS.items() if not getattr(k, "container_only", False))      # a vm instance never asks a container-only cloud
+    def _auto_clouds(self, searching: bool = False):
+        """The clouds cloud=auto asks, or (searching) the clouds delete looks in when it does not know the cloud. auto skips the clouds that must be
+        named (aws, azure, gcp: quota is per account); a search does not."""
+        return sorted(c for c, k in providers.PROVIDERS.items()
+                      if not getattr(k, "container_only", False) and (searching or getattr(k, "auto_pick", True)))      # a vm instance never asks a container-only cloud
 
     def _auto(self, ctx: Context):
         """cloud=auto: the cheapest machine across every cloud that has a key here. A cloud that has none of this shape, no capacity, no key, or not
@@ -819,7 +829,7 @@ class GpuNotebooks(Kind):
 
     def _delete_anywhere(self, ctx: Context) -> Optional[str]:
         """The cloud is not known: it is the one that lists a VM with this exact name and our tag. Only that VM is deleted."""
-        for cid in self._auto_clouds():
+        for cid in self._auto_clouds(searching=True):
             try:
                 prov = ctx.services["provider"](cid)
                 h = prov.find(host_name(ctx.name), host_tag(ctx.name))
