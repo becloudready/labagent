@@ -1,4 +1,4 @@
-// Runs queued jobs on this machine, one at a time: `labagent run --job <file> --output <file>`, then the result is applied.
+// Runs queued jobs on this machine, one at a time: `labagent instance create|delete --job <file> --output <file>`, then the result is applied.
 // The jobs table is the queue (status 'submitted', not yet fetched), so a restart loses nothing; recover() deals with a job that was running when it stopped.
 import { spawn } from 'child_process';
 import fs from 'fs';
@@ -11,6 +11,7 @@ import { parseEnvelope, type Envelope } from '@/lib/envelope';
 import { getRunner } from '@/lib/runners';
 import type { JobDoc, Runner } from '@/lib/runners/types';
 import type { Job } from '@/lib/types';
+import { LAB_KIND } from '@/lib/gpu';
 import { childEnv } from './env';
 
 export interface Exec { (doc: JobDoc, opts: { bin: string; timeoutMs: number; tmpRoot: string; onLog?: (log: string) => void }): Promise<{ envelope: Envelope; log: string }> }
@@ -28,18 +29,34 @@ const LOG_MAX = 200_000;
 
 const failed = (doc: JobDoc, error: string): Envelope => ({ command: doc.command, run_id: doc.run_id, status: 'failed', error });
 
+/**
+ * The console stores a job as {command: launch | destroy, pack: lab slug, ...}. labagent 0.4.4 takes the verb on its command line and the job as
+ * {run_id, kind, name, params, mode?, secrets_pubkey_pem?}. Translated here, at the one place labagent is run, so jobs queued before an upgrade still run.
+ */
+export function labagentJob(doc: JobDoc): { verb: 'create' | 'delete'; file: Record<string, unknown> } | { error: string } {
+  const verb = doc.command === 'launch' ? 'create' : doc.command === 'destroy' ? 'delete' : null;
+  if (!verb) return { error: `labagent has no ${String(doc.command).slice(0, 40)} command: only instances are created and deleted` };
+  if (!doc.pack) return { error: 'the job names no lab' };
+  const file: Record<string, unknown> = { run_id: doc.run_id, kind: LAB_KIND[doc.pack] ?? doc.pack, name: doc.name, params: doc.params ?? {} };
+  if (doc.mode) file.mode = doc.mode;
+  if (doc.secrets_pubkey_pem) file.secrets_pubkey_pem = doc.secrets_pubkey_pem;
+  return { verb, file };
+}
+
 /** One labagent process. The job file holds the roster: it is 0600 in a 0700 directory and removed as soon as the process ends. */
 export const execLabagent: Exec = async (doc, { bin, timeoutMs, tmpRoot, onLog }) => {
   await fs.promises.mkdir(tmpRoot, { recursive: true, mode: 0o700 });
   const dir = await fs.promises.mkdtemp(path.join(tmpRoot, 'job-'));
   const jobFile = path.join(dir, 'job.json'), outFile = path.join(dir, 'result.json');
+  const job = labagentJob(doc);
   try {
-    await fs.promises.writeFile(jobFile, JSON.stringify(doc), { mode: 0o600 });
+    if ('error' in job) return { envelope: failed(doc, job.error), log: '' };
+    await fs.promises.writeFile(jobFile, JSON.stringify(job.file), { mode: 0o600 });
     const { code, log, timedOut, spawnError } = await new Promise<{ code: number | null; log: string; timedOut: boolean; spawnError?: string }>(resolve => {
       let log = '', timedOut = false, done = false;
       // Its own process group, so a timeout stops everything labagent started (tofu, ssh), not only labagent: a child left behind would keep running
       // against the cloud and hold the output pipes open.
-      const child = spawn(bin, ['run', '--job', jobFile, '--output', outFile], { env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'], cwd: dir, detached: true });
+      const child = spawn(bin, ['instance', job.verb, '--job', jobFile, '--output', outFile], { env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'], cwd: dir, detached: true });
       const killGroup = (sig: NodeJS.Signals) => { try { if (child.pid) process.kill(-child.pid, sig); } catch { /* already gone */ } };
       const keep = (d: Buffer) => { log = (log + d.toString()).slice(-LOG_MAX); onLog?.(log); };
       child.stdout.on('data', keep);

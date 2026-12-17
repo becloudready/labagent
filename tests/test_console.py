@@ -9,11 +9,11 @@ import pytest
 
 from labagent import cli
 from labagent.console import Console, Style, color_enabled, elapsed_text, strip_ansi
-from labagent.packs import registry
-from labagent.packs.base import load_state, run_pack
+from labagent import kinds as registry
+from labagent.engine import load_state, run_steps
 from labagent.compute import cli as offers_cli
 from labagent.compute import providers
-from labagent.packs.gpu_notebooks.pack import GpuNotebooks
+from labagent.kinds.vm import GpuNotebooks
 from labagent.compute.providers import ShadeformProvider
 from tests import test_gpu_notebooks as gpu
 from tests import test_gpu_offers as offers
@@ -146,7 +146,7 @@ def test_later_runs_after_the_tick_and_on_close():
 def launch(ui=None, log=None, **kw):
     logs = []
     ssh = gpu.FakeSsh()
-    env = run_pack(GpuNotebooks(), "launch", "t", gpu.launch_params(**kw), services=gpu.svc(gpu.FakeShadeform(), ssh=ssh),
+    env = run_steps(GpuNotebooks(), "create", "t", gpu.launch_params(**kw), services=gpu.svc(gpu.FakeShadeform(), ssh=ssh),
                    log=log or (ui.log if ui else logs.append), ui=ui)
     return env, logs, ssh
 
@@ -170,7 +170,7 @@ def test_the_styled_report_says_everything_the_plain_one_does(home):
     styled = strip_ansi(out.getvalue())
     st = load_state("gpu-notebooks", "t")
     plain_text = "\n".join(plain)
-    for must in ([f"lab-{i:02d}" for i in range(1, 8)] + [st["domain"], st["credentials_file"], st["login_file"], "labagent destroy gpu-notebooks --name t"]):
+    for must in ([f"lab-{i:02d}" for i in range(1, 8)] + [st["domain"], st["credentials_file"], st["login_file"], "labagent instance delete t"]):
         assert must in plain_text and must in styled, must
     # every link with its token, and the shell password, appear in both
     import csv
@@ -195,12 +195,12 @@ def test_a_failed_step_shows_a_cross_and_the_error_card(home, capsys):
     ssh = gpu.FakeSsh(partition=[(1, "", "ERROR: cannot enable MIG on GPU 0\n")])
     out = Stream()
     ui = Console(out, color="always", width=300)          # wide, so the error is not wrapped across two lines
-    env = run_pack(GpuNotebooks(), "launch", "t", gpu.launch_params(), services=gpu.svc(gpu.FakeShadeform(), ssh=ssh), log=ui.log, ui=ui)
+    env = run_steps(GpuNotebooks(), "create", "t", gpu.launch_params(), services=gpu.svc(gpu.FakeShadeform(), ssh=ssh), log=ui.log, ui=ui)
     cli._finish(ui, env, "gpu-notebooks", "launch", "t", False, shown_json=False)
     ui.close()
     text = strip_ansi(out.getvalue())
     assert env.status == "failed" and "✖ failed after" in text and "cannot enable MIG on GPU 0" in text
-    assert "step setup failed" in text and "labagent destroy gpu-notebooks --name t" in text and "Run the same command again to resume" in text
+    assert "step setup failed" in text and "labagent instance delete t" in text and "Run the same command again to resume" in text
 
 
 def test_shared_mode_titles_do_not_talk_about_slices(home):
@@ -217,7 +217,7 @@ def tty_stdout(monkeypatch):
 
 
 def test_piped_output_is_exactly_what_it_was(home, capsys):
-    assert cli.main(["launch", "gpu-notebooks", "--name", "t", "--dry-run"]) == 0
+    assert cli.main(["instance", "create", "--kind", "vm", "t", "--dry-run"]) == 0
     cap = capsys.readouterr()
     assert json.loads(cap.out)["mode"] == "dry-run"
     assert "\x1b" not in cap.err and "[1/7]" not in cap.err                     # stderr is a capture, not a terminal: nothing styled
@@ -226,31 +226,31 @@ def test_piped_output_is_exactly_what_it_was(home, capsys):
 def test_no_colour_on_a_terminal_still_gives_the_old_output(home, capsys, monkeypatch):
     tty_stdout(monkeypatch)
     monkeypatch.setenv("NO_COLOR", "1")
-    assert cli.main(["launch", "gpu-notebooks", "--name", "t", "--dry-run"]) == 0
+    assert cli.main(["instance", "create", "--kind", "vm", "t", "--dry-run"]) == 0
     cap = capsys.readouterr()
     assert json.loads(cap.out)["mode"] == "dry-run" and "\x1b" not in cap.err
 
 
 def test_a_styled_terminal_run_prints_no_json_unless_asked(home, capsys, monkeypatch):
     tty_stdout(monkeypatch)
-    assert cli.main(["launch", "gpu-notebooks", "--name", "t", "--dry-run", "--color", "always"]) == 0
+    assert cli.main(["instance", "create", "--kind", "vm", "t", "--dry-run", "--color", "always"]) == 0
     cap = capsys.readouterr()
     assert cap.out == "" and "DRY RUN" in strip_ansi(cap.err) and "[7/7]" in strip_ansi(cap.err) and "add --json" in strip_ansi(cap.err)
-    assert cli.main(["launch", "gpu-notebooks", "--name", "t", "--dry-run", "--color", "always", "--json"]) == 0
+    assert cli.main(["instance", "create", "--kind", "vm", "t", "--dry-run", "--color", "always", "--json"]) == 0
     cap = capsys.readouterr()
-    assert json.loads(cap.out)["command"] == "launch:gpu-notebooks"
+    assert json.loads(cap.out)["command"] == "create:vm"
 
 
 def test_output_file_still_gets_the_envelope(home, capsys, monkeypatch, tmp_path):
     tty_stdout(monkeypatch)
     f = tmp_path / "result.json"
-    assert cli.main(["launch", "gpu-notebooks", "--name", "t", "--dry-run", "--color", "always", "--output", str(f)]) == 0
+    assert cli.main(["instance", "create", "--kind", "vm", "t", "--dry-run", "--color", "always", "--output", str(f)]) == 0
     assert json.loads(f.read_text())["mode"] == "dry-run" and capsys.readouterr().out == ""
 
 
 def test_a_bad_colour_value_is_refused(home, capsys):
     with pytest.raises(SystemExit):
-        cli.main(["launch", "gpu-notebooks", "--color", "rainbow"])
+        cli.main(["instance", "create", "x", "--color", "rainbow"])
 
 
 # ---- tables ----
@@ -263,25 +263,25 @@ def api(monkeypatch):
 
 
 def test_a_coloured_offers_table_is_the_plain_table_plus_colour(api, capsys):
-    cli.main(["compute", "offers", "--cloud", "shadeform", "--all", "--color", "never"])
+    cli.main(["offer", "list", "--cloud", "shadeform", "--all", "--color", "never"])
     plain = capsys.readouterr().out
-    cli.main(["compute", "offers", "--cloud", "shadeform", "--all", "--color", "always"])
+    cli.main(["offer", "list", "--cloud", "shadeform", "--all", "--color", "always"])
     colored = capsys.readouterr().out
     assert "\x1b[" in colored and strip_ansi(colored) == plain
 
 
 def test_a_coloured_key_table_is_the_plain_table_plus_colour(api, capsys):
-    cli.main(["compute", "ssh-keys", "--cloud", "shadeform", "--color", "never"])
+    cli.main(["ssh-key", "list", "--cloud", "shadeform", "--color", "never"])
     plain = capsys.readouterr().out
-    cli.main(["compute", "ssh-keys", "--cloud", "shadeform", "--color", "always"])
+    cli.main(["ssh-key", "list", "--cloud", "shadeform", "--color", "always"])
     colored = capsys.readouterr().out
     assert "\x1b[" in colored and strip_ansi(colored) == plain
 
 
 def test_json_output_is_never_coloured(api, capsys):
-    cli.main(["compute", "offers", "--cloud", "shadeform", "--json", "--color", "always"])
+    cli.main(["offer", "list", "--cloud", "shadeform", "--json", "--color", "always"])
     assert "\x1b" not in capsys.readouterr().out
-    cli.main(["compute", "ssh-keys", "--cloud", "shadeform", "--json", "--color", "always"])
+    cli.main(["ssh-key", "list", "--cloud", "shadeform", "--json", "--color", "always"])
     assert "\x1b" not in capsys.readouterr().out
 
 
@@ -292,7 +292,7 @@ def test_a_failure_before_any_step_ran_does_not_name_a_step():
     cli._finish(con, Envelope(command="launch").fail("unknown parameter(s) for gpu-notebooks: profile"), "gpu-notebooks", "launch", "demo", False, True)
     text = strip_ansi(out.getvalue())
     assert "launch stopped before any step ran" in text and "step ?" not in text
-    assert "unknown parameter(s) for gpu-notebooks: profile" in text and "labagent destroy gpu-notebooks --name demo" in text
+    assert "unknown parameter(s) for gpu-notebooks: profile" in text and "labagent instance delete demo" in text
 
 
 # ---- quiet by default: only the offer line (machine and price) shows while a step runs ----
@@ -350,20 +350,20 @@ def test_verbose_shows_every_detail_line():
     assert "ssh key: labagent" in out.getvalue() and "deleted by the cloud" in out.getvalue()
 
 
-def test_the_launch_and_destroy_commands_take_verbose(tmp_path, monkeypatch, capsys):
+def test_create_and_delete_take_verbose(tmp_path, monkeypatch, capsys):
     from labagent import cli
     monkeypatch.setenv("LABAGENT_HOME", str(tmp_path))
-    for cmd in ("launch", "destroy"):
+    for cmd in ("create", "delete"):
         with pytest.raises(SystemExit) as e:
-            cli.main([cmd, "--help"])
+            cli.main(["instance", cmd, "--help"])
         assert e.value.code == 0 and "--verbose" in capsys.readouterr().out
 
 
-def test_launch_takes_a_mode_flag_and_compute_offers_mentions_it(tmp_path, monkeypatch, capsys):
+def test_create_takes_a_mode_flag(tmp_path, monkeypatch, capsys):
     from labagent import cli
     monkeypatch.setenv("LABAGENT_HOME", str(tmp_path))
     with pytest.raises(SystemExit) as e:
-        cli.main(["launch", "--help"])
+        cli.main(["instance", "create", "--help"])
     assert e.value.code == 0 and "--mode {mig,whole,shared}" in capsys.readouterr().out
     with pytest.raises(SystemExit):
-        cli.main(["launch", "gpu-notebooks", "--mode", "everything"])
+        cli.main(["instance", "create", "x", "--mode", "everything"])

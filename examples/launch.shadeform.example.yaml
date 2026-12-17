@@ -2,17 +2,17 @@
 # The three VM modes: this file (mode: mig), launch.whole-vm.example.yaml (mode: whole, one JupyterLab on the whole VM),
 # and launch.shared-gpu.example.yaml (mode: shared, labs share a GPU with no isolation).
 #
-#   labagent launch  -f examples/launch.shadeform.example.yaml --dry-run     # show the steps, rent nothing
-#   labagent launch  -f examples/launch.shadeform.example.yaml               # BILLED until you destroy it
-#   labagent destroy -f examples/launch.shadeform.example.yaml               # the same file removes what it created
+#   labagent instance create -f examples/launch.shadeform.example.yaml --dry-run    # show the steps, rent nothing
+#   labagent instance create -f examples/launch.shadeform.example.yaml               # BILLED until you delete it
+#   labagent instance delete shadeform-h100                                          # removes what it created (by its name)
 #
-# Compare prices across every provider first (read only):  labagent compute offers --cloud shadeform --gpu H100
+# Compare prices across every provider first (read only):  labagent offer list --cloud shadeform --gpu H100
 # One-time: an API key in SHADEFORM_API_KEY, or under [shadeform] in ~/.labagent/credentials.
-# One-time: a key every cloud shares:  labagent compute ssh-key-add --cloud all --name labagent
+# One-time: a key every cloud shares:  labagent ssh-key add --cloud all --name labagent
 # Shadeform gives a bare machine with no Jupyter: labagent installs it and gives each slice its own JupyterLab.
 description: One H100 on Shadeform, 7 MIG lab slices
-pack: gpu-notebooks
-name: shadeform-h100              # destroy needs the same name
+kind: vm
+name: shadeform-h100              # delete needs the same name
 params:
   cloud: shadeform
   instance_type: H100

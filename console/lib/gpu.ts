@@ -2,6 +2,9 @@
 // The cloud is deliberately absent. Learning labs care about the card, its memory, where it is and what it costs, not whose datacentre it is.
 export const GPU_LAB = 'gpu-notebooks';
 
+/** labagent's instance kind for a lab slug. A slug is the kind's `store`, which labagent never changes; anything else is passed through as the kind id. */
+export const LAB_KIND: Record<string, string> = { 'gpu-notebooks': 'vm', 'gpu-notebooks-container': 'container' };
+
 export const LOCATIONS = [
   { value: 'any', label: 'Anywhere (cheapest)' },
   { value: 'europe', label: 'Europe' },

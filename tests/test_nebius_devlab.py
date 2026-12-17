@@ -11,9 +11,9 @@ from labagent.compute.nebius import NebiusProvider
 from labagent.compute.nebius_devlab import DISK_GIB, TEMPLATE_JUPYTER, NebiusDevlabProvider
 from labagent.compute.errors import ComputeError
 from labagent.compute.providers import ApiError, HostSpec, OfferQuery
-from labagent.packs.base import run_pack, state_path
-from labagent.packs.gpu_notebooks.container import GpuNotebooksContainer
-from labagent.packs.gpu_notebooks.pack import GpuNotebooks, credentials_path
+from labagent.engine import run_steps, state_path
+from labagent.kinds.container import GpuNotebooksContainer
+from labagent.kinds.vm import GpuNotebooks, credentials_path
 from tests.test_gpu_nebius import PROJECT, FakeNebius
 from tests.test_gpu_notebooks import PUB1, home  # noqa: F401  (home is a fixture)
 from tests.test_gpu_ssh_keys import ticks
@@ -148,12 +148,12 @@ class NoSsh:
 
 def go(action, api, p=None, log=None, **extra):
     services = {"provider": lambda pid: prov(api), "sleep": lambda s: None, "ssh": NoSsh(), "http_get": lambda url, verify: 200, "clock": ticks(), **extra}
-    return run_pack(GpuNotebooksContainer(), action, "t", p or {"cloud": "nebius", "instance_type": "H100", "region": "eu-north1"}, services=services, log=log)
+    return run_steps(GpuNotebooksContainer(), action, "t", p or {"cloud": "nebius", "instance_type": "H100", "region": "eu-north1"}, services=services, log=log)
 
 
 def test_launch_on_nebius_makes_one_devlab_with_one_jupyter_and_reports_its_url_and_token(home):  # noqa: F811
     api, lines = FakeDevlabs(), []
-    env = go("launch", api, log=lines.append)
+    env = go("create", api, log=lines.append)
     assert env.status == "ok", env.to_dict()
     assert len(api.dcreates()) == 1 and api.creates() == []                                  # a Devlab, never a VM
     row = list(csv.DictReader(credentials_path("t").open()))
@@ -163,13 +163,13 @@ def test_launch_on_nebius_makes_one_devlab_with_one_jupyter_and_reports_its_url_
     assert row[0]["url"] == "https://aidevlab-1.devlab.example.nebius.cloud"
     text = "\n".join(lines)
     assert f"URL       {row[0]['url']}" in text and f"Password  {token}" in text and "No ssh address" in text and "sign in to Nebius" in text
-    assert "destroy gpu-notebooks-container --name t" in text and "NOT deleted automatically" in text
+    assert "instance delete t" in text and "NOT deleted automatically" in text
     assert state_path("gpu-notebooks-container", "t").read_text().count(token) == 0
 
 
 def test_without_a_key_the_devlab_has_no_ssh_and_the_launch_still_works(home):  # noqa: F811
     api = FakeDevlabs()
-    assert go("launch", api).status == "ok"
+    assert go("create", api).status == "ok"
     spec = api.dcreates()[0][2]["spec"]
     assert "sshAuthorizedKeys" not in spec and "publicIp" not in spec
 
@@ -177,7 +177,7 @@ def test_without_a_key_the_devlab_has_no_ssh_and_the_launch_still_works(home):  
 def test_with_a_key_file_the_shared_key_is_installed_and_a_public_ip_is_asked_for(home):  # noqa: F811
     api, lines = FakeDevlabs(), []
     p = {"cloud": "nebius", "instance_type": "H100", "region": "eu-north1", "ssh_key_file": "/keys/mine"}
-    env = go("launch", api, p=p, log=lines.append, public_half=lambda path: PUB1)
+    env = go("create", api, p=p, log=lines.append, public_half=lambda path: PUB1)
     assert env.status == "ok", env.to_dict()
     spec = api.dcreates()[0][2]["spec"]
     assert spec["sshAuthorizedKeys"] == [" ".join(PUB1.split()[:3])] and spec["publicIp"] is True
@@ -193,25 +193,25 @@ def test_a_devlab_with_a_public_ip_reports_the_shell_line_as_untested():
 def test_nebius_devlab_is_accepted_by_its_own_name_and_a_rerun_creates_nothing_new(home):  # noqa: F811
     api = FakeDevlabs()
     p = {"cloud": "nebius-devlab", "instance_type": "H100", "region": "eu-north1"}
-    assert go("launch", api, p=p).status == "ok" and go("launch", api, p=p).status == "ok"
+    assert go("create", api, p=p).status == "ok" and go("create", api, p=p).status == "ok"
     assert len(api.dcreates()) == 1
 
 
 def test_a_failed_launch_deletes_the_devlab(home):  # noqa: F811
     api = FakeDevlabs(states=("PROVISIONING", "FAILED"))
-    env = go("launch", api)
+    env = go("create", api)
     assert env.status == "failed" and api.ddeleted() == ["aidevlab-1"]
 
 
 def test_destroy_removes_the_devlab_and_the_token_file(home):  # noqa: F811
     api = FakeDevlabs()
-    assert go("launch", api).status == "ok" and credentials_path("t").exists()
-    assert go("destroy", api).status == "ok" and api.ddeleted() == ["aidevlab-1"] and not credentials_path("t").exists()
+    assert go("create", api).status == "ok" and credentials_path("t").exists()
+    assert go("delete", api).status == "ok" and api.ddeleted() == ["aidevlab-1"] and not credentials_path("t").exists()
 
 
 def test_an_image_is_refused_for_a_devlab(home):  # noqa: F811
     api = FakeDevlabs()
-    env = go("launch", api, p={"cloud": "nebius", "instance_type": "H100", "region": "eu-north1", "os": "docker.io/library/nginx"})
+    env = go("create", api, p={"cloud": "nebius", "instance_type": "H100", "region": "eu-north1", "os": "docker.io/library/nginx"})
     assert env.status == "failed" and "takes no image" in str(env.to_dict()) and api.dcreates() == []
 
 
@@ -219,7 +219,7 @@ def test_an_image_is_refused_for_a_devlab(home):  # noqa: F811
 
 def test_gpu_notebooks_never_uses_a_devlab(home):  # noqa: F811
     api = FakeDevlabs()
-    env = run_pack(GpuNotebooks(), "launch", "t", {"cloud": "nebius-devlab", "instance_type": "H100", "location": "any", "mode": "mig", "ssh_key_file": "/k"},
+    env = run_steps(GpuNotebooks(), "create", "t", {"cloud": "nebius-devlab", "instance_type": "H100", "location": "any", "mode": "mig", "ssh_key_file": "/k"},
                    services={"provider": lambda pid: prov(api), "sleep": lambda s: None, "public_half": lambda p: PUB1, "private_fingerprint": lambda p: "x"})
     assert env.status == "failed" and api.dcreates() == []
 
@@ -234,12 +234,12 @@ def test_registered_and_listed_as_a_container_cloud():
     assert NebiusDevlabProvider.container_only and NebiusDevlabProvider.builtin_jupyter and not NebiusDevlabProvider.has_ssh
 
 
-def test_the_offers_hint_for_a_container_names_only_parameters_the_container_pack_has(capsys):
+def test_the_offers_hint_for_a_container_names_only_settings_the_container_kind_has(capsys):
     from labagent.compute import cli as compute_cli
-    from labagent.packs import registry
+    from labagent import kinds as registry
     o = prov(FakeDevlabs()).offers(OfferQuery(gpu_type="H100"))
     text = compute_cli.offers_text("nebius-devlab", o, len(o), False)
-    line = next(l for l in text.splitlines() if l.strip().startswith("labagent launch gpu-notebooks-container"))
-    known = {p.name for p in registry.resolve("gpu-notebooks-container").params}
+    line = next(l for l in text.splitlines() if l.strip().startswith("labagent instance create"))
+    known = {p.name for p in registry.get("container").params}
     given = {kv.split("=", 1)[0] for kv in line.split("--param ")[1:]}
     assert given <= known and "labs" not in line and "one JupyterLab" in text

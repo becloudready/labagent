@@ -7,7 +7,7 @@ import { createJob, dispatchJob } from '@/lib/jobs/service';
 import { getText, jobLogKey } from '@/lib/objects';
 import { LocalRunner } from '@/lib/runners/local';
 import { getRunner } from '@/lib/runners';
-import { execLabagent, recover, runNext, type Exec } from '@/lib/worker/run';
+import { execLabagent, labagentJob, recover, runNext, type Exec } from '@/lib/worker/run';
 import { childEnv } from '@/lib/worker/env';
 import { drain, takeLock } from '@/lib/worker/loop';
 import type { Job } from '@/lib/types';
@@ -19,7 +19,7 @@ const job = (id: string) => queryFirst<Job>('SELECT * FROM jobs WHERE id = ?', [
 function fakeLabagent(body: string) {
   const dir = mkdtempSync(join(tmpdir(), 'fake-labagent-'));
   const bin = join(dir, 'labagent');
-  writeFileSync(bin, `#!/bin/sh\n# args: run --job FILE --output FILE\nJOB="$3"\nOUT="$5"\n${body}\n`);
+  writeFileSync(bin, `#!/bin/sh\n# args: instance create|delete --job FILE --output FILE\nJOB="$4"\nOUT="$6"\n${body}\n`);
   chmodSync(bin, 0o755);
   return bin;
 }
@@ -112,7 +112,7 @@ describe('recovery after a restart', () => {
 
 describe('the labagent process', () => {
   const opts = (bin: string) => ({ bin, timeoutMs: 10_000, tmpRoot: mkdtempSync(join(tmpdir(), 'jobs-')) });
-  const doc = { run_id: 'job-1', command: 'launch', learners: [{ learner_id: 'l1', username: 'student1' }] };
+  const doc = { run_id: 'job-1', command: 'launch', pack: 'gpu-notebooks', name: 'lab-1', params: { labs: 1 } };
 
   it('runs labagent with the job file, reads the result, and removes the job file afterwards', async () => {
     const o = opts(fakeLabagent(`stat -c %a "$JOB" 2>/dev/null || stat -f %Lp "$JOB"; echo '{"command":"launch","status":"ok"}' > "$OUT"`));
@@ -167,4 +167,28 @@ describe('the worker lock', () => {
 
 it('keeps unrelated rows alone', async () => {
   expect(await query("SELECT id FROM jobs")).toEqual([]);
+});
+
+describe('the labagent job document', () => {
+  it('turns a stored launch into `instance create` with the kind for the lab slug, and nothing console-only', () => {
+    const j = labagentJob({ run_id: 'r1', command: 'launch', pack: 'gpu-notebooks', name: 'lab-1', params: { labs: 7 }, secrets_pubkey_pem: 'PEM' });
+    expect(j).toEqual({ verb: 'create', file: { run_id: 'r1', kind: 'vm', name: 'lab-1', params: { labs: 7 }, secrets_pubkey_pem: 'PEM' } });
+    expect(labagentJob({ run_id: 'r2', command: 'destroy', pack: 'gpu-notebooks-container', name: 'lab-2', params: { cloud: 'runpod' } }))
+      .toEqual({ verb: 'delete', file: { run_id: 'r2', kind: 'container', name: 'lab-2', params: { cloud: 'runpod' } } });
+  });
+
+  it('refuses a command labagent no longer has, without starting it', () => {
+    expect(labagentJob({ run_id: 'r3', command: 'provision' })).toHaveProperty('error');
+    expect(labagentJob({ run_id: 'r4', command: 'launch' })).toEqual({ error: 'the job names no lab' });
+  });
+
+  it('runs `labagent instance <verb> --job` and the file holds no pack or command', async () => {
+    const seen = mkdtempSync(join(tmpdir(), 'seen-'));
+    const bin = fakeLabagent(`echo "$1 $2" > ${seen}/argv; cp "$JOB" ${seen}/job.json; printf '{"command":"create:vm","status":"ok","run_id":"r5"}' > "$OUT"`);
+    const r = await execLabagent({ run_id: 'r5', command: 'launch', pack: 'gpu-notebooks', name: 'lab-5', params: {} }, { bin, timeoutMs: 10_000, tmpRoot: mkdtempSync(join(tmpdir(), 'tmp-')) });
+    expect(r.envelope.status).toBe('ok');
+    expect(readFileSync(join(seen, 'argv'), 'utf-8').trim()).toBe('instance create');
+    const file = JSON.parse(readFileSync(join(seen, 'job.json'), 'utf-8'));
+    expect(file).toEqual({ run_id: 'r5', kind: 'vm', name: 'lab-5', params: {} });
+  });
 });

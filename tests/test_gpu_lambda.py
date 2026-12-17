@@ -13,8 +13,8 @@ from labagent.compute import providers
 from labagent.compute.errors import ComputeError
 from labagent.compute.lambda_cloud import LambdaProvider, TAG_MAX, gpu_of, lambda_area
 from labagent.compute.providers import ApiError, HostSpec, OfferQuery, catalog, find_secret, read_secret
-from labagent.packs.base import load_state, state_path
-from labagent.packs.gpu_notebooks.pack import GpuNotebooks, host_name, host_tag
+from labagent.engine import load_state, state_path
+from labagent.kinds.vm import GpuNotebooks, host_name, host_tag
 from tests.test_gpu_notebooks import FP1, FP2, FakeSsh, PUB1, PUB2, home, run  # noqa: F401  (home is a fixture)
 from tests.test_gpu_ssh_keys import ticks
 
@@ -412,14 +412,14 @@ def test_a_key_file_that_is_not_one_line_is_not_taken_for_a_key(lhome):
 def test_the_cloud_list_shows_lambda_and_where_to_put_its_key_but_never_the_key(lhome, monkeypatch, capsys):
     (lhome / "keys" / "lambda_api_key").write_text(LAMBDA_KEY)
     (lhome / "keys" / "lambda_api_key").chmod(0o600)
-    assert cli.main(["compute", "clouds", "--json"]) == 0
+    assert cli.main(["cloud", "list", "--json"]) == 0
     raw = capsys.readouterr().out
     lam = next(c for c in json.loads(raw)["clouds"] if c["id"] == "lambda")
     assert lam["title"] == "Lambda" and lam["capabilities"] == ["offers", "ssh_keys", "launch"]
     assert lam["credentials"]["configured"] is True and lam["credentials"]["source"] == "key file" and lam["credentials"]["env_var"] == "LAMBDA_API_KEY"
     assert lam["credentials"]["key_file"].endswith("keys/lambda_api_key") and LAMBDA_KEY not in raw
     (lhome / "keys" / "lambda_api_key").unlink()
-    assert cli.main(["compute", "clouds"]) == 0
+    assert cli.main(["cloud", "list"]) == 0
     assert "missing: set LAMBDA_API_KEY or [lambda] in" in capsys.readouterr().out
     assert [c["id"] for c in catalog()] == ["lambda", "nebius", "nebius-devlab", "runpod", "shadeform"]
 
@@ -428,22 +428,22 @@ def test_the_cloud_list_shows_lambda_and_where_to_put_its_key_but_never_the_key(
 
 def test_a_launch_on_lambda_logs_in_as_ubuntu_and_says_the_vm_is_not_deleted_for_you(home):
     api, ssh, lines = FakeLambda(), FakeSsh(), []
-    env = lrun("launch", api, ssh=ssh, log=lines.append, params=pack_params(ssh_key_file="/keys/mine"))
+    env = lrun("create", api, ssh=ssh, log=lines.append, params=pack_params(ssh_key_file="/keys/mine"))
     assert env.status == "ok", env.to_dict()
     out = env.summary["outputs"]
     assert (out["cloud"], out["host_id"], out["ip"], out["ssh_user"], out["hourly_cents"], out["auto_delete"]) == ("lambda", "i1", "203.0.113.9", "ubuntu", 329, False)
     assert (out["ssh_key_id"], out["ssh_key_name"], out["ssh_key_fingerprint"], out["ssh_key_verified"]) == ("k1", "labagent-test", FP1, True)
     assert ssh.args[:3] == ("203.0.113.9", "ubuntu", 22)
     text = "\n".join(lines)
-    assert "NOT deleted by lambda" in text and "bills until you run `labagent destroy gpu-notebooks --name t`" in text
-    assert "(lambda), deleted automatically" not in text and "NOT deleted automatically: it bills until you run: labagent destroy gpu-notebooks --name t" in text
+    assert "NOT deleted by lambda" in text and "bills until you run `labagent instance delete t`" in text
+    assert "(lambda), deleted automatically" not in text and "NOT deleted automatically: it bills until you run: labagent instance delete t" in text
     assert api.instances["i1"]["body"]["firewall_rulesets"] == [{"id": "fw1"}] and api.terminated() == []
 
 
 def test_location_picks_the_cheapest_region_in_that_area_on_lambda(home):
     api = FakeLambda()
     p = {"cloud": "lambda", "instance_type": "A100x8", "location": "europe", "ssh_key_id": "k1", "mode": "mig"}
-    env = lrun("launch", api, params=p)
+    env = lrun("create", api, params=p)
     assert env.status == "ok", env.to_dict()
     assert api.launches()[0][2]["region_name"] == "europe-central-1" and env.summary["outputs"]["region"] == "europe-central-1"
     assert load_state("gpu-notebooks", "t")["vendor"] == "lambda"
@@ -451,38 +451,38 @@ def test_location_picks_the_cheapest_region_in_that_area_on_lambda(home):
 
 def test_a_gpu_without_mig_is_refused_before_anything_is_rented(home):
     api = FakeLambda()
-    env = lrun("launch", api, params=pack_params(instance_type="gpu_1x_a10", region="us-east-1"))
+    env = lrun("create", api, params=pack_params(instance_type="gpu_1x_a10", region="us-east-1"))
     assert env.status == "failed" and "A10 has no MIG" in env.error and "mode=shared" in env.error
     assert api.launches() == [] and api.rulesets == []
 
 
 def test_a_launch_that_fails_terminates_the_lambda_vm_since_lambda_will_not(home):
     api = FakeLambda()
-    env = lrun("launch", api, ssh=FakeSsh(down_for=10 ** 6), clock=ticks(), params=pack_params(ssh_key_file="/keys/mine"))
+    env = lrun("create", api, ssh=FakeSsh(down_for=10 ** 6), clock=ticks(), params=pack_params(ssh_key_file="/keys/mine"))
     assert env.status == "failed" and "cannot log in to the VM over ssh" in env.error
     assert api.terminated() == ["i1"] and env.summary["cleanup"] == {"action": "deleted", "host_id": "i1"}
     assert not state_path("gpu-notebooks", "t").exists()
 
 
 def test_a_vm_lambda_reports_as_gone_while_starting_is_a_plain_failure(home):
-    env = lrun("launch", FakeLambda(statuses=("booting", "terminated")))
+    env = lrun("create", FakeLambda(statuses=("booting", "terminated")))
     assert env.status == "failed" and "the VM was deleted while starting (the cloud failed it)" in env.error      # no mention of `hours`: Lambda has no such limit
 
 
 def test_a_rerun_after_success_rents_nothing_more_and_destroy_terminates_only_this_one(home):
     api = FakeLambda()
-    lrun("launch", api, name="a")
-    lrun("launch", api, name="b")
-    assert lrun("launch", api, name="a").summary["skipped"] >= 1 and len(api.launches()) == 2
-    assert lrun("destroy", api, name="a").status == "ok"
+    lrun("create", api, name="a")
+    lrun("create", api, name="b")
+    assert lrun("create", api, name="a").summary["skipped"] >= 1 and len(api.launches()) == 2
+    assert lrun("delete", api, name="a").status == "ok"
     assert api.terminated() == ["i1"] and api.instances["i2"]["status"] != "terminating"
-    assert lrun("destroy", api, name="a").status == "ok"                                      # nothing left: still fine
+    assert lrun("delete", api, name="a").status == "ok"                                      # nothing left: still fine
 
 
 def test_destroy_after_a_lost_state_file_finds_the_lambda_vm_by_name_and_tag(home):
     api = FakeLambda()
     api("POST", "/api/v1/instance-operations/launch", {"name": host_name("t"), "tags": [{"key": "labagent-1", "value": host_tag("t")}]})
-    assert lrun("destroy", api).status == "ok" and api.terminated() == ["i1"]
+    assert lrun("delete", api).status == "ok" and api.terminated() == ["i1"]
 
 
 def test_the_lambda_key_never_reaches_state_envelope_logs_or_errors(home, monkeypatch):
@@ -499,7 +499,7 @@ def test_the_lambda_key_never_reaches_state_envelope_logs_or_errors(home, monkey
     monkeypatch.setenv("LAMBDA_API_KEY", LAMBDA_KEY)
     monkeypatch.setattr(lambda_cloud, "make_http", spying_http)
     ssh, lines = FakeSsh(), []
-    env = run("launch", None, name="t", params=pack_params(), log=lines.append, ssh=ssh, provider=providers.make)
+    env = run("create", None, name="t", params=pack_params(), log=lines.append, ssh=ssh, provider=providers.make)
     assert env.status == "ok", env.to_dict()
     blob = json.dumps(env.to_dict()) + json.dumps(load_state("gpu-notebooks", "t")) + "".join(seen) + "".join(ssh.commands()) + "".join(lines)
     assert LAMBDA_KEY not in blob

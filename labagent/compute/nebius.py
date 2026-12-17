@@ -7,8 +7,8 @@ What differs from Shadeform and Lambda, and how it is handled here:
 - Instance types are two names, a platform and a preset (`gpu-h100-sxm` and `1gpu-16vcpu-200gb`). They are written `platform/preset`. The familiar
   shapes work too: `H100` is the one-GPU H100 preset and `H100x8` the eight-GPU one, so `instance_type=H100` means the same thing on every cloud.
 - There is NO SSH key list to add to. The key is installed on the VM at creation (cloud-init), for the user `ubuntu`. So `ssh_key_id` means
-  nothing here: the pack passes the PUBLIC half of your private key file (ssh_key_file, LABAGENT_SSH_KEY_FILE or the shared key) in `HostSpec.ssh_public_key`.
-- There is NO automatic deletion (the API has no such setting), so `hours` cannot be enforced by the cloud. `auto_delete = False` makes the pack say
+  nothing here: labagent passes the PUBLIC half of your private key file (ssh_key_file, LABAGENT_SSH_KEY_FILE or the shared key) in `HostSpec.ssh_public_key`.
+- There is NO automatic deletion (the API has no such setting), so `hours` cannot be enforced by the cloud. `auto_delete = False` makes labagent say
   so, and a launch that fails still deletes its own VM. Until you `destroy` it, a Nebius VM bills. The boot disk is created inside the instance
   request ("managed"), and deleting the instance deletes it too: nothing is left billing.
 - Prices are not in the API. They are Nebius's public ON-DEMAND list prices per GPU-hour (https://nebius.com/prices, checked 2026-11-14), only for the GPU
@@ -17,7 +17,7 @@ What differs from Shadeform and Lambda, and how it is handled here:
 - Nebius shows no capacity, only what the project may use. An offer is "available" when the platform exists in the project; a launch that finds no
   capacity or quota fails fast with Nebius's own message, before anything is billed.
 - The default security group of the project's network (all VMs are in it implicitly) lets all traffic in, so SSH, 80 and 443 reach the VM with nothing to open.
-- Docker and its NVIDIA runtime are NOT confirmed on the CUDA images: the pack's installer checks for them and stops with a plain message,
+- Docker and its NVIDIA runtime are NOT confirmed on the CUDA images: labagent's installer checks for them and stops with a plain message,
   and a failed launch deletes the VM.
 
 Credentials, first that exists (a token or the CLI is enough for one person; a service account is for a machine that runs unattended):
@@ -379,7 +379,7 @@ class NebiusProvider(Provider):
     def ssh_keys(self) -> List[SshKey]:
         raise ComputeError("Nebius has no SSH key list to read: the key is installed on each VM when it is created, from the private key file you launch with "
                            "(ssh_key_file, LABAGENT_SSH_KEY_FILE, or the shared key ~/.labagent/keys/labagent_ed25519). Make that file with "
-                           "`labagent compute ssh-key-add --cloud all --name labagent`")
+                           "`labagent ssh-key add --cloud all --name labagent`")
 
     def add_ssh_key(self, name: str, public_key: str) -> Tuple[SshKey, bool]:
         return self.ssh_keys()                          # raises with the same explanation
@@ -389,7 +389,7 @@ class NebiusProvider(Provider):
         if not NAME_RE.fullmatch(spec.name):
             raise ComputeError("the host name must be 1 to 50 letters, digits, - or _")
         if not spec.ssh_public_key or not fingerprint_of(spec.ssh_public_key):
-            raise ComputeError("a Nebius VM gets its SSH key when it is created, so a public key is needed. Make one: labagent compute ssh-key-add --cloud all --name labagent")
+            raise ComputeError("a Nebius VM gets its SSH key when it is created, so a public key is needed. Make one: labagent ssh-key add --cloud all --name labagent")
         region = self._region()
         if spec.region and not _same(region, spec.region):
             raise ComputeError(f"the Nebius project {self._project()} is in {region}, not {spec.region}. Use a project in that region (NEBIUS_PROJECT_ID)")
@@ -397,7 +397,7 @@ class NebiusProvider(Provider):
         if not offers:
             menu = "; ".join(f"{o.instance_type} ${o.hourly_usd:.2f}/h" for o in self.offers(OfferQuery())[:6]) or "none"
             raise ComputeError(f"{spec.instance_type} is not offered in the Nebius project's region {region}. Offered there: {menu}. "
-                               f"See all: labagent compute offers --cloud nebius")
+                               f"See all: labagent offer list --cloud nebius")
         if spec.os_image and not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", spec.os_image):
             raise ComputeError(f"image family '{spec.os_image}' does not look like a Nebius image family, for example {DEFAULT_IMAGE}")
         best = offers[0]
@@ -472,7 +472,7 @@ class NebiusProvider(Provider):
             try:
                 op = self._call("GET", f"/compute/v1/instances/operations/{urllib.parse.quote(op_id, safe='')}") or {}
             except ApiError:
-                return ""                               # cannot tell: the pack's own wait will see what the VM does
+                return ""                               # cannot tell: labagent's own wait will see what the VM does
 
     def get(self, host_id: str) -> Optional[Host]:
         try:

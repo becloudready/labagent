@@ -1,16 +1,16 @@
-"""labagent as a Model Context Protocol server (stdio), so an AI client can list packs and GPU offers, plan a launch, and, only if you allow it,
-launch and destroy.
+"""labagent as a Model Context Protocol server (stdio), so an AI client can find GPU offers, plan an instance, and, only if you allow it,
+create and delete instances.
 
-    labagent mcp                              read-only: packs, clouds, offers, ssh keys, status, plan_launch (a dry run)
-    labagent mcp --allow launch               also the launch tool (rents machines: costs money)
-    labagent mcp --allow launch,destroy       also destroy
+    labagent mcp                              read-only: instance kinds, clouds, offers, ssh keys, instances, plan_instance (a dry run)
+    labagent mcp --allow create               also create_instance (rents machines: costs money)
+    labagent mcp --allow create,delete        also delete_instance
 
 No dependency: the protocol is JSON-RPC 2.0, one message per line on stdin/stdout. Rules this file keeps:
 - The model never writes a command line. Each tool maps to one fixed labagent command; every argument is checked against a pattern first, so a value
-  can never be read as a flag, and the parameters a remote job may not set (`run.JOB_PARAM_DENY`) are refused here too.
+  can never be read as a flag, and the settings a remote job may not set (`jobs.JOB_PARAM_DENY`) are refused here too.
 - Every tool runs the labagent CLI as a child process with its JSON output. The child's stdout never reaches this process's stdout, which carries
   only protocol messages.
-- launch and destroy take minutes, so they start in the background and return a job id; `job_result` reads the result envelope when it is there.
+- create and delete take minutes, so they start in the background and return a job id; `job_result` reads the result envelope when it is there.
 - Tools that spend money or delete things are not even listed unless `--allow` names them. A client should still ask the person before each call:
   the tools carry the `destructiveHint` annotation for that.
 - Nothing secret goes to the model: the envelope's `secrets` list is dropped, and any line that looks like a login is removed from error text.
@@ -30,14 +30,15 @@ from pathlib import Path
 from typing import Any, Callable, Dict, IO, List, Optional, Tuple
 
 from . import __version__
-from .run import JOB_PARAM_DENY
+from .jobs import JOB_PARAM_DENY
 
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")       # newest first; an unknown request gets the newest
-GATED = ("launch", "destroy")
+GATED = ("create", "delete")                                                       # the --allow names; each switches on one tool
+GATED_TOOL = {"create_instance": "create", "delete_instance": "delete"}
 READ_TIMEOUT = 120                                                                # seconds, for the tools that answer at once
 
-PACK_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,60}$")
-NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")                                 # same as run.NAME_RE
+KIND_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")                                 # same as jobs.NAME_RE: never starts with a dash
 WORD_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,80}$")                       # cloud, gpu, region, vendor, shape: never starts with a dash
 KEY_RE = re.compile(r"^[a-z_][a-z0-9_]{0,60}$")
 TTL_RE = re.compile(r"^[0-9]{1,4}[mhd]$")
@@ -107,10 +108,18 @@ def _params(args: Dict[str, Any]) -> List[str]:
     return out
 
 
-def launch_argv(verb: str, args: Dict[str, Any]) -> List[str]:
-    """The fixed command for launch, plan_launch (launch --dry-run) and destroy."""
-    out = [verb, _word(args, "pack", PACK_RE, required=True) or "", "--name", _word(args, "name", NAME_RE, required=True) or ""]
-    if verb == "launch":
+def instance_argv(verb: str, args: Dict[str, Any]) -> List[str]:
+    """The fixed command for create_instance, plan_instance (create --dry-run) and delete_instance."""
+    out = ["instance", verb, _word(args, "name", NAME_RE, required=True) or ""]
+    if verb == "delete":
+        return out
+    kind = _word(args, "kind", KIND_RE)
+    if kind:
+        out += ["--kind", kind]
+    if verb == "create":
+        notebooks = _number(args, "notebooks", 1, 99, whole=True)
+        if notebooks:
+            out += ["--notebooks", notebooks]
         for key, flag in (("cloud", "--cloud"), ("gpu", "--gpu")):
             v = _word(args, key)
             if v:
@@ -149,26 +158,28 @@ def _schema(props: Dict[str, Any], required: Optional[List[str]] = None) -> Dict
 
 
 _S = {"type": "string"}
-_LAUNCH_PROPS = {
-    "pack": dict(_S, description="Pack id from list_packs, e.g. gpu-notebooks"),
+_CREATE_PROPS = {
     "name": dict(_S, description="Instance name: lower-case letters, digits and dashes, up to 31 characters. Re-running with the same name resumes"),
-    "cloud": dict(_S, description="GPU packs: cloud id from list_clouds, e.g. shadeform, lambda, runpod"),
-    "gpu": dict(_S, description="GPU packs: shape, e.g. H100 or H100x8"),
-    "mode": {"type": "string", "enum": ["mig", "whole", "shared"], "description": "gpu-notebooks on a VM: mig (one JupyterLab per GPU slice), whole or shared"},
+    "kind": {"type": "string", "enum": ["vm", "container"], "description": "vm: one JupyterLab per GPU slice on a rented VM. container: the cloud's own JupyterLab on a pod. Default: the cloud decides"},
+    "cloud": dict(_S, description="Cloud id from list_clouds, e.g. shadeform, lambda, runpod, or auto"),
+    "gpu": dict(_S, description="Shape, e.g. H100 or H100x8 (the instance_type of an offer from list_offers)"),
+    "notebooks": {"type": "integer", "minimum": 1, "maximum": 99, "description": "vm: how many JupyterLabs (default one per MIG slice)"},
+    "mode": {"type": "string", "enum": ["mig", "whole", "shared"], "description": "vm only: mig (one JupyterLab per GPU slice), whole or shared"},
     "ttl": dict(_S, description="Planned lifetime, e.g. 90m, 2h, 1d. Only some clouds delete the machine themselves at that point"),
-    "params": {"type": "object", "description": "Other pack parameters by name (list_packs with a pack id shows them)", "additionalProperties": {"type": ["string", "number", "boolean"]}},
+    "params": {"type": "object", "description": "Other settings by name (list_instance_kinds with a kind shows them), e.g. vendor, region",
+               "additionalProperties": {"type": ["string", "number", "boolean"]}},
 }
 _READ = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True}
 
 TOOLS: List[Dict[str, Any]] = [
-    {"name": "list_packs", "annotations": dict(_READ, openWorldHint=False),
-     "description": "The lab packs labagent can launch. Without `pack`: id, title, summary, platforms and cost tier of each. With `pack`: that pack's full entry, including its parameters.",
-     "inputSchema": _schema({"pack": dict(_S, description="A pack id, to see its parameters")})},
+    {"name": "list_instance_kinds", "annotations": dict(_READ, openWorldHint=False),
+     "description": "The kinds of instance labagent can create (vm, container). Without `kind`: id, title, summary and clouds of each. With `kind`: its full entry, including every setting.",
+     "inputSchema": _schema({"kind": dict(_S, description="vm or container, to see its settings")})},
     {"name": "list_clouds", "annotations": dict(_READ, openWorldHint=False),
      "description": "The GPU clouds this install knows, what each can do, and whether its API key is set (never the key itself).",
      "inputSchema": _schema({})},
-    {"name": "gpu_offers", "annotations": dict(_READ, openWorldHint=True),
-     "description": "GPU machines that can be rented right now, cheapest first, with the hourly price in US dollars and the launch parameters for each. Read only: asks the clouds' price lists, rents nothing.",
+    {"name": "list_offers", "annotations": dict(_READ, openWorldHint=True),
+     "description": "GPU machines that can be rented right now, cheapest first, with the hourly price in US dollars and the create_instance settings for each. Read only: asks the clouds' price lists, rents nothing.",
      "inputSchema": _schema({
          "cloud": dict(_S, description="One cloud id. Without it: every cloud whose API key is set"),
          "gpu": dict(_S, description="GPU family, e.g. H100, H200, A100, L40S"),
@@ -181,22 +192,25 @@ TOOLS: List[Dict[str, Any]] = [
     {"name": "list_ssh_keys", "annotations": dict(_READ, openWorldHint=True),
      "description": "The SSH keys registered in one cloud account: ids, names and fingerprints (never key material).",
      "inputSchema": _schema({"cloud": dict(_S, description="Cloud id")}, ["cloud"])},
-    {"name": "status", "annotations": dict(_READ, openWorldHint=False),
-     "description": "What was launched from this computer and not yet destroyed (from the local record; it does not ask the clouds).",
+    {"name": "list_instances", "annotations": dict(_READ, openWorldHint=False),
+     "description": "The instances created from this computer and not yet deleted (from the local record; it does not ask the clouds).",
      "inputSchema": _schema({})},
-    {"name": "plan_launch", "annotations": dict(_READ, openWorldHint=False),
-     "description": "A dry run of a launch: checks the pack, name and parameters and lists the steps. Creates nothing and costs nothing. Also returns the exact command a person can run by hand.",
-     "inputSchema": _schema(_LAUNCH_PROPS, ["pack", "name"])},
+    {"name": "show_instance", "annotations": dict(_READ, openWorldHint=False),
+     "description": "One instance: its kind, cloud, address, URL, price and planned end (no passwords or tokens).",
+     "inputSchema": _schema({"name": dict(_S, description="The instance name from list_instances")}, ["name"])},
+    {"name": "plan_instance", "annotations": dict(_READ, openWorldHint=False),
+     "description": "A dry run of create_instance: checks the kind, name and settings and lists the steps. Creates nothing and costs nothing. Also returns the exact command a person can run by hand.",
+     "inputSchema": _schema(_CREATE_PROPS, ["name"])},
     {"name": "job_result", "annotations": dict(_READ, openWorldHint=False),
-     "description": "The state of a launch or destroy started here: running, or finished with its result. Launches take 10 to 20 minutes: check again after a minute or two, do not start the same launch twice.",
-     "inputSchema": _schema({"job_id": dict(_S, description="The job_id that launch or destroy returned")}, ["job_id"])},
-    {"name": "launch", "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": True},
-     "description": "Launch a lab pack. THIS CAN RENT REAL MACHINES AND COST MONEY, and some clouds bill until destroy is run. Call plan_launch first, tell the person the hourly price and lifetime, and get their yes before calling this. Starts in the background and returns a job_id for job_result.",
-     "inputSchema": _schema(_LAUNCH_PROPS, ["pack", "name"])},
-    {"name": "destroy", "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": True},
-     "description": "Remove what a pack instance created (for GPU packs: delete the rented machine and everything on it). Cannot be undone. Get the person's yes first. `confirm_name` must repeat `name`. Starts in the background and returns a job_id for job_result.",
-     "inputSchema": _schema({"pack": _LAUNCH_PROPS["pack"], "name": dict(_S, description="The instance name from status"),
-                             "confirm_name": dict(_S, description="The same instance name again"), "params": _LAUNCH_PROPS["params"]}, ["pack", "name", "confirm_name"])},
+     "description": "The state of a create or delete started here: running, or finished with its result. A create takes 10 to 20 minutes: check again after a minute or two, do not start the same one twice.",
+     "inputSchema": _schema({"job_id": dict(_S, description="The job_id that create_instance or delete_instance returned")}, ["job_id"])},
+    {"name": "create_instance", "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": True},
+     "description": "Create a GPU instance. THIS RENTS A REAL MACHINE AND COSTS MONEY, and some clouds bill until delete_instance is run. Call plan_instance first, tell the person the hourly price and lifetime, and get their yes before calling this. Starts in the background and returns a job_id for job_result.",
+     "inputSchema": _schema(_CREATE_PROPS, ["name"])},
+    {"name": "delete_instance", "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": True},
+     "description": "Delete an instance: the rented machine and everything on it. Cannot be undone. Get the person's yes first. `confirm_name` must repeat `name`. Starts in the background and returns a job_id for job_result.",
+     "inputSchema": _schema({"name": dict(_S, description="The instance name from list_instances"),
+                             "confirm_name": dict(_S, description="The same instance name again")}, ["name", "confirm_name"])},
 ]
 
 
@@ -209,13 +223,14 @@ class Server:
 
     # ---- protocol ----
     def tools(self) -> List[Dict[str, Any]]:
-        return [t for t in TOOLS if t["name"] not in GATED or t["name"] in self.allow]
+        return [t for t in TOOLS if t["name"] not in GATED_TOOL or GATED_TOOL[t["name"]] in self.allow]
 
     def instructions(self) -> str:
-        gated = ("Enabled here: " + ", ".join(self.allow) + ". Always ask the person before calling them, and say the price." if self.allow
-                 else "launch and destroy are switched off on this server: use plan_launch and give the person the command it returns.")
-        return ("labagent builds and tears down hands-on labs. Start with list_packs; for GPU labs use list_clouds and gpu_offers to find a machine, "
-                "then plan_launch. " + gated + " Secrets (lab tokens, passwords, keys) are never returned by these tools.")
+        on = [n for n, g in GATED_TOOL.items() if g in self.allow]
+        gated = ("Enabled here: " + ", ".join(on) + ". Always ask the person before calling them, and say the price." if on
+                 else "create_instance and delete_instance are switched off on this server: use plan_instance and give the person the command it returns.")
+        return ("labagent rents GPU instances with JupyterLab on them. Use list_clouds and list_offers to find a machine, then plan_instance. "
+                + gated + " Secrets (notebook tokens, passwords, keys) are never returned by these tools.")
 
     def handle(self, msg: Any) -> Optional[Dict[str, Any]]:
         """One JSON-RPC message in, the reply out (None for a notification)."""
@@ -245,7 +260,7 @@ class Server:
                 return _result(mid, _content(self.call(name, args), False))
             except ToolError as e:
                 return _result(mid, _content({"error": str(e)}, True))
-            except Exception as e:                  # never let one bad call end the server; the class name only, like the packs do
+            except Exception as e:                  # never let one bad call end the server; the class name only, like the step engine does
                 return _result(mid, _content({"error": f"internal error ({type(e).__name__})"}, True))
         return _error(mid, -32601, f"Method not found: {method[:60]}")
 
@@ -263,21 +278,21 @@ class Server:
         except ValueError:
             raise ToolError(f"labagent failed (exit {code}): {scrub(err) or 'no output'}")
 
-    def tool_list_packs(self, args: Dict[str, Any]) -> Any:
-        want = _word(args, "pack", PACK_RE)
-        packs = self._json(["packs", "--json"]).get("packs", [])
+    def tool_list_instance_kinds(self, args: Dict[str, Any]) -> Any:
+        want = _word(args, "kind", KIND_RE)
+        kinds = self._json(["instance", "kinds", "--json"]).get("kinds", [])
         if want:
-            hit = [p for p in packs if p.get("id") == want or want in (p.get("aliases") or [])]
+            hit = [k for k in kinds if k.get("id") == want]
             if not hit:
-                raise ToolError(f"no pack '{want}'. Known: " + ", ".join(p.get("id", "") for p in packs))
+                raise ToolError(f"no instance kind '{want}'. Known: " + ", ".join(k.get("id", "") for k in kinds))
             return hit[0]
-        return {"packs": [{k: p.get(k) for k in ("id", "title", "summary", "platforms", "cost_tier")} for p in packs]}
+        return {"kinds": [{k: x.get(k) for k in ("id", "title", "summary", "platforms", "cost_tier")} for x in kinds]}
 
     def tool_list_clouds(self, args: Dict[str, Any]) -> Any:
-        return self._json(["compute", "clouds", "--json"])
+        return self._json(["cloud", "list", "--json"])
 
-    def tool_gpu_offers(self, args: Dict[str, Any]) -> Any:
-        argv = ["compute", "offers", "--json", "--limit", _number(args, "limit", 1, 50, whole=True) or "10"]
+    def tool_list_offers(self, args: Dict[str, Any]) -> Any:
+        argv = ["offer", "list", "--json", "--limit", _number(args, "limit", 1, 50, whole=True) or "10"]
         for key, flag in (("cloud", "--cloud"), ("gpu", "--gpu"), ("region", "--region"), ("vendor", "--vendor")):
             v = _word(args, key)
             if v:
@@ -294,24 +309,27 @@ class Server:
         return self._json(argv)
 
     def tool_list_ssh_keys(self, args: Dict[str, Any]) -> Any:
-        return self._json(["compute", "ssh-keys", "--json", "--cloud", _word(args, "cloud", required=True) or ""])
+        return self._json(["ssh-key", "list", "--json", "--cloud", _word(args, "cloud", required=True) or ""])
 
-    def tool_status(self, args: Dict[str, Any]) -> Any:
-        return self._json(["status", "--json"])
+    def tool_list_instances(self, args: Dict[str, Any]) -> Any:
+        return self._json(["instance", "list", "--json"])
 
-    def tool_plan_launch(self, args: Dict[str, Any]) -> Any:
-        argv = launch_argv("launch", args)
+    def tool_show_instance(self, args: Dict[str, Any]) -> Any:
+        return self._json(["instance", "show", _word(args, "name", NAME_RE, required=True) or "", "--json"])
+
+    def tool_plan_instance(self, args: Dict[str, Any]) -> Any:
+        argv = instance_argv("create", args)
         plan = self._json(argv + ["--dry-run", "--json"])
-        return {"plan": plan, "command": shown(argv), "note": "Nothing was created. " + ("To run it, call launch after the person agrees." if "launch" in self.allow
-                else "This server cannot launch: give the person the command to run themselves.")}
+        return {"plan": plan, "command": shown(argv), "note": "Nothing was created. " + ("To run it, call create_instance after the person agrees." if "create" in self.allow
+                else "This server cannot create instances: give the person the command to run themselves.")}
 
-    def tool_launch(self, args: Dict[str, Any]) -> Any:
-        return self._start("launch", launch_argv("launch", args))
+    def tool_create_instance(self, args: Dict[str, Any]) -> Any:
+        return self._start("create", instance_argv("create", args))
 
-    def tool_destroy(self, args: Dict[str, Any]) -> Any:
+    def tool_delete_instance(self, args: Dict[str, Any]) -> Any:
         if args.get("confirm_name") != args.get("name"):
             raise ToolError("confirm_name must repeat the instance name exactly")
-        return self._start("destroy", launch_argv("destroy", {k: v for k, v in args.items() if k != "confirm_name"}))
+        return self._start("delete", instance_argv("delete", {"name": args.get("name")}))
 
     def _spawn(self, argv: List[str], out: Path) -> Any:
         log = open(out.with_suffix(".log"), "w", encoding="utf-8")
@@ -344,7 +362,7 @@ class Server:
         if proc is not None and code is None:
             return dict(meta, job_id=job, state="running")
         if proc is None and not out.is_file():
-            return dict(meta, job_id=job, state="unknown", note="This server did not start that job (it may have been restarted) and no result was written. Check with status.")
+            return dict(meta, job_id=job, state="unknown", note="This server did not start that job (it may have been restarted) and no result was written. Check with list_instances.")
         return dict(meta, job_id=job, state="failed", exit_code=code, error=scrub(log.read_text(encoding="utf-8", errors="replace")) if log.is_file() else "no output")
 
 
@@ -395,14 +413,16 @@ def serve(server: Server, stdin: IO[str], stdout: IO[str]) -> int:
 def add_parser(sub) -> None:
     m = sub.add_parser("mcp", help="Run labagent as a Model Context Protocol server on stdin/stdout, for AI clients (read-only unless --allow is given)")
     m.add_argument("--allow", default=os.environ.get("LABAGENT_MCP_ALLOW", ""), metavar="LIST",
-                   help="Comma-separated tools to switch on beyond the read-only ones: launch (rents machines, costs money), destroy. Or LABAGENT_MCP_ALLOW")
+                   help="Comma-separated tools to switch on beyond the read-only ones: create (rents machines, costs money), delete. Or LABAGENT_MCP_ALLOW")
 
 
 def run(args) -> int:
     allow = tuple(a.strip() for a in (args.allow or "").split(",") if a.strip())
     bad = [a for a in allow if a not in GATED]
     if bad:
-        print(f"error: --allow takes {', '.join(GATED)}; not: {', '.join(bad)}", file=sys.stderr)
+        renamed = {"launch": "create", "destroy": "delete"}
+        hint = "; ".join(f"{b} is now {renamed[b]}" for b in bad if b in renamed)
+        print(f"error: --allow takes {', '.join(GATED)}; not: {', '.join(bad)}" + (f" ({hint})" if hint else ""), file=sys.stderr)
         return 2
     if sys.stdin.isatty():
         print("labagent mcp speaks a protocol on stdin/stdout and is started by an AI client, not typed into. See docs/mcp.md.", file=sys.stderr)

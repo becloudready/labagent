@@ -1,18 +1,18 @@
 # A RunPod pod with RunPod's own JupyterLab: one GPU machine, one URL, one password.
 #
-#   labagent launch  -f examples/launch.runpod.example.yaml --dry-run     # show the steps, rent nothing
-#   labagent launch  -f examples/launch.runpod.example.yaml               # BILLED until you destroy it
-#   labagent destroy -f examples/launch.runpod.example.yaml               # the same file removes what it created
+#   labagent instance create -f examples/launch.runpod.example.yaml --dry-run    # show the steps, rent nothing
+#   labagent instance create -f examples/launch.runpod.example.yaml               # BILLED until you delete it
+#   labagent instance delete runpod-h100                                          # removes what it created (by its name)
 #
-# Look at what is on offer first (read only):  labagent compute offers --cloud runpod --gpu H100
+# Look at what is on offer first (read only):  labagent offer list --cloud runpod --gpu H100
 # One-time: an API key with the scopes catalog:read, pods:read, pods:write, authentication:read and authentication:write,
 # in RUNPOD_API_KEY, or under [runpod] in ~/.labagent/credentials, or alone in ~/.labagent/keys/runpod_api_key (chmod 600).
 description: One H100 on RunPod Secure Cloud with the cloud's own JupyterLab
-pack: gpu-notebooks-container
-name: runpod-h100                 # destroy needs the same name
+kind: container
+name: runpod-h100                 # delete needs the same name
 params:
   cloud: runpod
-  instance_type: NVIDIA H100 80GB HBM3     # RunPod's GPU id; H100 (any one-GPU H100) works too, see `labagent compute offers`
+  instance_type: NVIDIA H100 80GB HBM3     # RunPod's GPU id; H100 (any one-GPU H100) works too, see `labagent offer list`
   vendor: runpod-secure                    # runpod-secure or runpod-community: which RunPod cloud the price belongs to
   region: AP-IN-1                          # a data center id; leave out and RunPod picks one (or set location: europe | north-america | asia-pacific)
   # The private key to log in with. Its public half is put on the pod when it is created. Set SSH_KEY_FILE, or the default below is used.

@@ -1,60 +1,27 @@
-# Terraform state and secrets
+# State and secrets
 
-## Who does what
+Everything labagent keeps is under `~/.labagent` (`LABAGENT_HOME` overrides it). Files that hold anything sensitive are created 0600.
 
-| Layer | Tool | Why |
+| What | Where | Holds secrets? |
 |---|---|---|
-| Cohort IAM: users, group, sandbox policy, shared Lambda role | **Terraform** (`labagent/terraform/cohort_iam`) | Declarative, one state per cohort, `destroy` removes exactly that cohort |
-| Console passwords | **labagent (IAM API)** | A Terraform login profile stores the password in state. Here state holds no secrets |
-| Finding and deleting what learners created (Lambda, API Gateway, S3, CloudFront, EIP, ...) | **labagent sweeper** | Terraform cannot see resources it did not create |
+| The instance record behind `instance list` and `delete NAME` | `instances.json` | No: name, kind, cloud, settings, created time, TTL, cohort |
+| Each instance's state: cloud, host id, address, URLs, price, planned end | `packs/<store>/<name>.json` | No |
+| Notebook logins (token or password per notebook) | `packs/<store>/<name>-credentials.csv` | **Yes**, 0600 |
+| Cloud API keys | environment, `credentials` (`[cloud]` sections), or for some clouds `keys/<cloud>_api_key` | **Yes**: keep them 0600 |
+| The shared SSH key (`ssh-key add --cloud all`) | `keys/labagent_ed25519` | **Yes**, 0600 |
+| MCP background jobs | `mcp/jobs/` | No (results without secrets), folder 0700 |
 
-`terraform` or `tofu` must be on the runner's PATH (or set `terraform_bin` / `LABAGENT_TF_BIN`). Terraform >= 1.11
-(S3-native locking). OpenTofu is supported by the same HCL; OpenTofu additionally offers client-side state encryption
-(`terraform { encryption { ... } }` with an AWS KMS key provider) if you want state that is ciphertext even to S3.
+`<store>` is `gpu-notebooks` for a `vm` instance and `gpu-notebooks-container` for a `container`: the folder names of earlier releases, kept so that
+an instance created by an earlier release can still be listed and deleted.
 
-## One-time bootstrap (per AWS account)
+## What never holds a secret
 
-```bash
-cd "$(labagent bootstrap-path)"     # packaged with `pip install labagent`; copy it first if you want to keep its state
-terraform init
-terraform apply \
-  -var bucket_name=<globally-unique-name> \
-  -var 'admin_principal_arns=["<ARN of whoever runs this, from: aws sts get-caller-identity --query Arn>"]' \
-  -var 'runner_principal_arns=["<ARN of the OIDC runner role>"]'
-terraform output backend_config            # put these values in labagent's `backend` config
-terraform output -raw runner_access_policy_json   # attach to the runner role
-```
+- State files, `instances.json`, the result envelope, logs (stderr) and error messages. Unexpected errors are reported by class name only, because
+  their text could carry a token.
+- The cloud tag on a machine: `labagent:<store>:<name>`.
 
-The bucket is private, versioned, SSE-KMS encrypted, TLS-only, and its policy denies every principal except the admin
-and runner ARNs you list. **List yourself or you lock yourself out** (the root user can always repair the policy).
-The bootstrap state is secret-free; keep it somewhere safe.
+## Notebook passwords for a console
 
-## How labagent uses it
-
-- Per cohort state key: `cohorts/<cohort>/terraform.tfstate` (template configurable).
-- `init -reconfigure -lockfile=readonly` with `-backend-config` flags for bucket, region, key, `encrypt=true`,
-  `use_lockfile=true`, `kms_key_id`. Nothing organisation-specific is committed: values come from config or the
-  `LABAGENT_TF_BACKEND_BUCKET`, `LABAGENT_TF_BACKEND_REGION`, `LABAGENT_TF_BACKEND_KMS_KEY_ID` environment variables.
-- The roster is written to a 0600 var-file in a temp directory that is deleted afterwards. `TF_DATA_DIR` is outside
-  the module directory.
-- Terraform output is never logged. Errors are redacted (emails removed, short tail only).
-- The provider lock file is committed with hashes for linux and darwin, and enforced with `-lockfile=readonly`.
-
-## What is in state (and what is not)
-
-In state: IAM user names (email-style, so treat as PII-adjacent), learner ids, policy and role definitions.
-Not in state: passwords, access keys. The module declares no `aws_iam_user_login_profile`, and a test fails if one is added.
-Protect the bucket accordingly. Keep PII out of git; S3 state in your own account is a different risk class.
-
-## Passwords and the LMS
-
-1. `provision` applies Terraform, then creates a login profile for each learner that has none and generates a password.
-2. Each password is RSA-OAEP (SHA-256) encrypted to the orchestrator's public key and returned in `secrets[]`. Plaintext
-   exists only inside the labagent process.
-3. The orchestrator stores the ciphertext (for example in D1). It never holds plaintext at rest. To show a learner their
-   password it decrypts with the private key (a Worker secret), over TLS, for the authenticated learner only, with
-   `Cache-Control: no-store` and an audit entry per view.
-4. `password_reset_required` (config, or per job via `options.password_reset_required`): if `true` the learner must
-   change the password at first AWS sign-in, after which the stored value is stale. If the dashboard is meant to show
-   a working password at any time, set it to `false` for that environment, and use `reset` to rotate on demand.
-5. `reset` replaces the ciphertext. Delete ciphertext when the environment is offboarded.
+When a console runs labagent, it passes its RSA public key in the job (`secrets_pubkey_pem`). Each notebook password comes back only as RSA-OAEP
+(SHA-256) ciphertext in `secrets[]` (see [job-contract.md](job-contract.md)). Plaintext exists only inside the labagent process and in the 0600
+credentials file on the machine that ran it. `instance delete` removes the credentials file with the machine.

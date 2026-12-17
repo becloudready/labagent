@@ -1,3 +1,3 @@
-"""labagent: launch and tear down hands-on labs (RAG, LLM, Databricks) and AWS training sandboxes."""
+"""labagent: rent GPU instances with JupyterLab on them from several clouds, and delete them again."""
 
-__version__ = "0.4.3"
+__version__ = "0.4.4"

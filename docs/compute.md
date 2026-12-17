@@ -1,28 +1,28 @@
-# labagent compute
+# Clouds, offers and SSH keys
 
-Commands that answer "what can I rent, from whom, for how much, and what do I type into `launch`?". They create and change nothing, except `ssh-key-add`, which adds one public SSH key to your cloud account (free, and you can delete it there). The cloud is always named: there is no default.
+Commands that answer "what can I rent, from whom, for how much, and what do I type into `instance create`?". They create and change nothing, except `ssh-key add`, which adds one public SSH key to your cloud account (free, and you can delete it there). The cloud is always named: there is no default.
 
 ```bash
-labagent compute clouds                                          # which clouds are wired in, and whether each one's key is set
-labagent compute offers --cloud shadeform --gpu H100             # available now, cheapest first, with the OS images each offer accepts
-labagent compute offers --cloud shadeform --gpu H100 --gpus 8 --all
-labagent compute offers --cloud shadeform --vendor scaleway --max-price 5 --kind vm --limit 10
-labagent compute ssh-keys --cloud shadeform                      # the ssh_key_id values in that account, with each key's fingerprint
-labagent compute ssh-key-add --cloud all --name labagent         # make ~/.labagent/keys/labagent_ed25519 if missing, add its public half to EVERY cloud
-labagent compute offers --cloud lambda --gpu H100                # the same commands work on every cloud: see Lambda below
-labagent compute offers --cloud nebius --gpu H100                # Nebius: see Nebius below (needs NEBIUS_PROJECT_ID)
+labagent cloud list                                          # which clouds are wired in, and whether each one's key is set
+labagent offer list --cloud shadeform --gpu H100             # available now, cheapest first, with the OS images each offer accepts
+labagent offer list --cloud shadeform --gpu H100 --gpus 8 --all
+labagent offer list --cloud shadeform --vendor scaleway --max-price 5 --kind vm --limit 10
+labagent ssh-key list --cloud shadeform                      # the ssh_key_id values in that account, with each key's fingerprint
+labagent ssh-key add --cloud all --name labagent         # make ~/.labagent/keys/labagent_ed25519 if missing, add its public half to EVERY cloud
+labagent offer list --cloud lambda --gpu H100                # the same commands work on every cloud: see Lambda below
+labagent offer list --cloud nebius --gpu H100                # Nebius: see Nebius below (needs NEBIUS_PROJECT_ID)
 ```
 
 Every table starts with whose answer it is: `Shadeform . GPU offers . on-demand, available now, 2 offers, cheapest first . fetched 18:20Z`.
 
 | Command | Answers |
 |---|---|
-| `compute clouds` | The clouds this install can talk to, what each can do (`offers`, `ssh-keys`, `launch`), and whether its API key is set (never the key) |
-| `compute offers --cloud C` | Shapes you can rent from cloud `C` |
-| `compute ssh-keys --cloud C` | SSH keys already in your account at `C`: id, name, whether it is the account default, and its SHA256 fingerprint. Never the key |
-| `compute ssh-key-add --cloud C --name N [--file PATH]` | Makes an ed25519 key at `PATH` (default `~/.labagent/keys/labagent_ed25519`, the same file for every cloud, no passphrase, mode 0600) if the file does not exist, never overwrites one, and adds only its public half to the account. A key already there is reused. `--cloud all` does it for every cloud whose API key is set (others are skipped, and one failing does not stop the rest; exit 2 if any failed). Launches find the key by fingerprint, so the `ssh_key_id` it prints is optional |
+| `cloud list` | The clouds this install can talk to, what each can do (`offers`, `ssh-keys`, `launch`), and whether its API key is set (never the key) |
+| `offer list --cloud C` | Shapes you can rent from cloud `C` |
+| `ssh-key list --cloud C` | SSH keys already in your account at `C`: id, name, whether it is the account default, and its SHA256 fingerprint. Never the key |
+| `ssh-key add --cloud C --name N [--file PATH]` | Makes an ed25519 key at `PATH` (default `~/.labagent/keys/labagent_ed25519`, the same file for every cloud, no passphrase, mode 0600) if the file does not exist, never overwrites one, and adds only its public half to the account. A key already there is reused. `--cloud all` does it for every cloud whose API key is set (others are skipped, and one failing does not stop the rest; exit 2 if any failed). Launches find the key by fingerprint, so the `ssh_key_id` it prints is optional |
 
-`--cloud` is required. `labagent compute clouds` lists the values. A key comes from the cloud's environment variable (Shadeform: `SHADEFORM_API_KEY`, Lambda: `LAMBDA_API_KEY`, RunPod: `RUNPOD_API_KEY`, Nebius: `NEBIUS_IAM_TOKEN`, see Nebius below), then the cloud's section of `~/.labagent/credentials`, then, for Lambda and RunPod, the file `~/.labagent/keys/lambda_api_key` or `runpod_api_key` holding just the key. It is only ever sent to that cloud. A key file other users can read gets a warning: `chmod 600` it.
+`--cloud` is required. `labagent cloud list` lists the values. A key comes from the cloud's environment variable (Shadeform: `SHADEFORM_API_KEY`, Lambda: `LAMBDA_API_KEY`, RunPod: `RUNPOD_API_KEY`, Nebius: `NEBIUS_IAM_TOKEN`, see Nebius below), then the cloud's section of `~/.labagent/credentials`, then, for Lambda and RunPod, the file `~/.labagent/keys/lambda_api_key` or `runpod_api_key` holding just the key. It is only ever sent to that cloud. A key file other users can read gets a warning: `chmod 600` it.
 
 ## Nebius
 
@@ -33,9 +33,9 @@ Every table starts with whose answer it is: `Shadeform . GPU offers . on-demand,
 - **Shapes.** A Nebius shape is a platform and a preset, written `platform/preset`: `gpu-h100-sxm/1gpu-16vcpu-200gb`. `--type H100` is the one-GPU H100 preset and `H100x8` the eight-GPU one, the same words as on the other clouds. Offered: H100, H200 and B200, the families whose price is known (below). The CPU platforms and other GPUs are left out.
 - **Prices are list prices.** The Nebius API has no price list, so the prices are Nebius's public **on-demand** list prices per GPU-hour, copied from [nebius.com/prices](https://nebius.com/prices) on 2026-11-14: H100 $4.50, H200 $5.40, B200 $8.50, times the number of GPUs. They are only used for the price ceiling and the estimate shown first. Nebius's own bill is what counts. VMs are never **preemptible**: a preemptible (spot) VM is cheaper but Nebius can stop it in the middle of a class.
 - **Capacity.** Nebius shows no capacity, only what the project may use, so every offer reads as available. A launch that finds no capacity or quota fails within seconds with Nebius's own message, before anything is billed.
-- **No SSH key list.** There is nothing to add a key to. The key is installed on the VM when it is created (cloud-init), for the user `ubuntu`, from the PUBLIC half of the private file you launch with (`ssh_key_file`, `LABAGENT_SSH_KEY_FILE`, or the shared `~/.labagent/keys/labagent_ed25519`). `ssh_key_id` is ignored, `labagent compute ssh-keys --cloud nebius` says so, and `ssh-key-add --cloud all` skips Nebius with that reason. The shared key still works: make it once with `ssh-key-add --cloud all`.
+- **No SSH key list.** There is nothing to add a key to. The key is installed on the VM when it is created (cloud-init), for the user `ubuntu`, from the PUBLIC half of the private file you launch with (`ssh_key_file`, `LABAGENT_SSH_KEY_FILE`, or the shared `~/.labagent/keys/labagent_ed25519`). `ssh_key_id` is ignored, `labagent ssh-key list --cloud nebius` says so, and `ssh-key-add --cloud all` skips Nebius with that reason. The shared key still works: make it once with `ssh-key-add --cloud all`.
 - **Image.** The default family is `ubuntu24.04-cuda13.0` (NVIDIA driver and CUDA). `ubuntu24.04-driverless` is the other family in Nebius's docs, and any other family name can be passed as `os`. The boot disk is 300 GiB network SSD, created with the VM and **deleted with it**.
-- **No automatic deletion.** Nebius has no setting that deletes a VM after some hours, so `hours` cannot be enforced by the cloud. A Nebius VM bills until you `destroy` it. A launch that fails still deletes its own VM.
+- **No automatic deletion.** Nebius has no setting that deletes a VM after some hours, so `hours` cannot be enforced by the cloud. A Nebius VM bills until you `instance delete` it. A create that fails still deletes its own VM.
 
 ## Lambda
 
@@ -44,8 +44,8 @@ Every table starts with whose answer it is: `Shadeform . GPU offers . on-demand,
 - **One company, so no vendor.** The `vendor` of every offer is `lambda`, and you pick a `region` such as `us-west-3`. `--location europe | north-america | asia-pacific` works too (from the region code).
 - **Shapes.** `--type` takes Lambda's own name (`gpu_1x_h100_pcie`) or the shape other clouds use: `H100` is the cheapest one-GPU H100, `H100x8` the eight-GPU one. Only x86 GPU shapes are listed: the ARM GH200 is left out because the lab image is for x86. Sold-out shapes (`--all`) show no region, because Lambda lists capacity per shape.
 - **Images.** The default is `lambda-stack-24-04` (Ubuntu with the NVIDIA driver and CUDA). Others: `gpu-base-24-04`, `lambda-stack-22-04`, `gpu-base-22-04`. The login user is `ubuntu`.
-- **SSH keys are chosen by name at launch.** The `ssh_key_id` you pass is looked up in the account, and its name is sent. `ssh-key-add` sends only the public half, so Lambda never generates a pair (and never has a private key to hand back).
-- **No automatic deletion.** Lambda has no setting that deletes an instance after some hours, so `hours` cannot be enforced by the cloud. A Lambda VM bills until you `destroy` it. A launch that fails still deletes its own VM.
+- **SSH keys are chosen by name at launch.** The `ssh_key_id` you pass is looked up in the account, and its name is sent. `ssh-key add` sends only the public half, so Lambda never generates a pair (and never has a private key to hand back).
+- **No automatic deletion.** Lambda has no setting that deletes an instance after some hours, so `hours` cannot be enforced by the cloud. A Lambda VM bills until you `instance delete` it. A create that fails still deletes its own VM.
 - **Firewall.** A new Lambda account lets in only SSH and ping, and the labs are served on 80 and 443. A launch attaches a firewall ruleset named `labagent-web-<region>` that opens exactly TCP 80 and 443 from anywhere. It is created on first use in that region and reused after. labagent never edits the account-wide rules and never deletes the ruleset (other instances may use it). Remove it in the Lambda console when you are done with it.
 
 ## Nebius Devlab
@@ -54,7 +54,7 @@ Every table starts with whose answer it is: `Shadeform . GPU offers . on-demand,
 
 - **Template.** Nebius's own JupyterLab template (`vmapptemplate-g00devlab-jupyter`, PyTorch, persistent `/home`). Its login is a token of exactly 16 letters and digits, which labagent chooses and prints.
 - **GPU.** `gpu: ["H100:1"]`. Nebius lists b200, b300, h100, h200, l40s and rtx6000. The container disk is 100 GiB (the template's minimum is 90) and is deleted with the Devlab.
-- **No automatic deletion, and no price in the API.** A Devlab bills until `destroy`. Prices are the same public GPU-hour list prices as the VMs; the disk is extra.
+- **No automatic deletion, and no price in the API.** A Devlab bills until `instance delete`. Prices are the same public GPU-hour list prices as the VMs; the disk is extra.
 - **Checked (2026-11-22):** the OpenAPI routes, the status values, and `dryRun` creates on a real project (nothing created). **Not yet:** a real Devlab running, its address opening, the token accepted.
 
 ## RunPod
@@ -63,8 +63,8 @@ Every table starts with whose answer it is: `Shadeform . GPU offers . on-demand,
 
 - **Two clouds in one.** The `vendor` of an offer is `runpod-secure` or `runpod-community`, the RunPod cloud the price belongs to. The `region` is a data center id such as `US-KS-2` (`--location` works from its prefix). Creating a pod needs a vendor; the region is optional and RunPod picks one.
 - **Shapes.** `--type` takes RunPod's GPU id (`"NVIDIA GeForce RTX 4090"`) or the shape other clouds use: `H100` is one GPU, `H100x8` eight, `RTX4090`. Prices are per GPU per hour from RunPod's catalog, times the count. A count above what the cloud allows per pod is not offered.
-- **SSH keys are put on the pod, not in the account.** A launch passes the public half of your key file as the pod's `PUBLIC_KEY`, which RunPod's official images turn into an authorized key, so the account's key list is not touched. `ssh-keys` lists the account's keys (plain strings, so the id is the fingerprint). `ssh-key-add` is not needed: RunPod's key call replaces the whole list, which labagent will not do for you. The pod is reached by its public IP and mapped port for 22/tcp as `root`.
-- **Ports.** A pod publishes nothing unless asked. The container pack publishes `8888/http` for RunPod's own JupyterLab, and RunPod serves it at `https://<pod id>-8888.proxy.runpod.net`.
+- **SSH keys are put on the pod, not in the account.** A launch passes the public half of your key file as the pod's `PUBLIC_KEY`, which RunPod's official images turn into an authorized key, so the account's key list is not touched. `ssh-keys` lists the account's keys (plain strings, so the id is the fingerprint). `ssh-key add` is not needed: RunPod's key call replaces the whole list, which labagent will not do for you. The pod is reached by its public IP and mapped port for 22/tcp as `root`.
+- **Ports.** A pod publishes nothing unless asked. The container kind publishes `8888/http` for RunPod's own JupyterLab, and RunPod serves it at `https://<pod id>-8888.proxy.runpod.net`.
 - **No automatic deletion.** Pods have no time limit, so `hours` cannot be enforced by the cloud. A pod bills until it is terminated, and terminating deletes its container disk.
 - **Keys.** Create the API key with the scopes `catalog:read`, `pods:read`, `pods:write`, `authentication:read` and `authentication:write`. "Full access" in the console was seen to lack `catalog:read`; the error then says which scope is missing.
 - **Verified live (2026-11-19):** the SSH key list and pod list responses, the catalog's 403 on a key without `catalog:read`, and the catalog offers. Creating a pod and the proxy URL (it answered on a real pod). **Not yet:** RunPod's own JupyterLab login with a `JUPYTER_PASSWORD` that labagent sets.
@@ -75,7 +75,7 @@ For `--cloud all` the JSON is `compute.ssh-key-all/1`: `name`, `fingerprint`, `k
 
 Filters: `--gpu` (family, e.g. H100), `--gpus` (count per machine), `--type` (the cloud's shape name, the `instance_type` parameter), `--vendor` (the datacenter company behind the offer), `--region`, `--location` (`any`, `europe`, `north-america`, `asia-pacific`: the area of the region, from its country code), `--kind` (vm, baremetal, container), `--max-price` (dollars per hour), `--all` (include sold out), `--limit`. Capacity changes within minutes, so look right before you launch. Only on-demand capacity is listed, never spot.
 
-Each row gives `vendor`, `region` and `instance_type`, and the `os` values the offer accepts. Use `--kind vm` or `baremetal` for `gpu-notebooks`: a `container` offer has no root, Docker or MIG.
+Each row gives `vendor`, `region` and `instance_type`, and the `os` values the offer accepts. Use `--kind vm` or `baremetal` for a `vm` instance: a `container` offer has no root, Docker or MIG.
 
 ## JSON for a console or script
 
@@ -108,19 +108,19 @@ Add `--json`. Every document has `schema` (what it is, and its version), `status
 ```
 
 ```json
-{"schema": "compute.offers/1", "status": "failed", "error": "--cloud is required. Available: shadeform. See them with: labagent compute clouds"}
+{"schema": "compute.offers/1", "status": "failed", "error": "--cloud is required. Available: shadeform. See them with: labagent cloud list"}
 ```
 
-`launch` holds the `gpu-notebooks` parameters that select that offer, and `max_labs` is its estimate of MIG slices (an estimate: `null` means unknown). Both are hints for that one pack. Add `os` from `os_options` and your `ssh_key_id`. Key material is never returned.
+`launch` holds the `instance create` settings that select that offer, and `max_labs` is its estimate of MIG slices (an estimate: `null` means unknown). Both are hints for the `vm` kind. Add `os` from `os_options` and your `ssh_key_id`. Key material is never returned.
 
 ## From Python
 
-The commands are a thin printer over a library with no printing and no pack knowledge:
+The commands are a thin printer over a library with no printing and no knowledge of instance kinds:
 
 ```python
 from labagent import compute
 
-compute.catalog()                                              # the same list as `compute clouds`
+compute.catalog()                                              # the same list as `cloud list`
 cloud = compute.make("shadeform")                              # reads the key from the environment or ~/.labagent/credentials
 offers = cloud.offers(compute.OfferQuery(gpu_type="H100", num_gpus=8))
 keys = cloud.ssh_keys()                                        # compute.ComputeError says what went wrong, and never contains a key
@@ -128,4 +128,4 @@ keys = cloud.ssh_keys()                                        # compute.Compute
 
 ## Adding a cloud
 
-Subclass `Provider` in `labagent/compute/providers.py`, set `id`, `title`, `capabilities` and `env_var`, implement `offers`, `ssh_keys` and (for `launch`) the host methods, and add it to `PROVIDERS`. `compute clouds` lists it and every command takes it as `--cloud <id>`. Nothing else changes.
+Subclass `Provider` in `labagent/compute/providers.py`, set `id`, `title`, `capabilities` and `env_var`, implement `offers`, `ssh_keys` and (for `launch`) the host methods, and add it to `PROVIDERS`. `cloud list` lists it and every command takes it as `--cloud <id>`. Nothing else changes.

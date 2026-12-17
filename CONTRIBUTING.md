@@ -1,9 +1,9 @@
 # Contributing
 
-- Fork, branch, open a PR. CI runs unit tests against mocked AWS (`moto`). It has no secrets and never touches real AWS.
-- Add a deleter: implement it in `labagent/deleters.py` (idempotent, returns `Result`), register it in `REGISTRY` with an order,
-  add an ARN parse case in `labagent/discovery.py` and a moto test.
-- Do not add organisation-specific values (account IDs, names, domains) to code or examples. Use `example.com` and `123456789012`.
+- Fork, branch, open a PR. CI runs unit tests against fake cloud APIs. It has no secrets and never touches a real cloud.
+- Add a cloud: a `Provider` subclass in `labagent/compute/` plus an entry in `PROVIDERS`, with a test that drives it through a fake API (`http=`).
+- Add a kind of instance: a `Kind` subclass in `labagent/kinds/` with its own `id` and `store`, one entry in `kinds.all_kinds()`, and a test file.
+- Do not add organisation-specific values (account IDs, names, domains) to code or examples. Use `example.com`.
 - Run `python scripts/check_no_pii.py` and `pytest` before pushing.
 - Changes under `labagent/`, `scripts/` and `.github/` need a maintainer review (see CODEOWNERS).
 

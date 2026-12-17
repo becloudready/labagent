@@ -13,8 +13,8 @@ from labagent import cli
 from labagent.compute import cli as compute_cli, keys as keyfiles, providers
 from labagent.compute.errors import ComputeError
 from labagent.compute.providers import ApiError, ShadeformProvider, fingerprint_of
-from labagent.packs.base import PackContext, load_state, state_path
-from labagent.packs.gpu_notebooks.pack import GpuNotebooks, credentials_path, host_name, host_tag
+from labagent.engine import Context, load_state, state_path
+from labagent.kinds.vm import GpuNotebooks, credentials_path, host_name, host_tag
 from tests.test_gpu_notebooks import FP1, FP2, FakeShadeform, FakeSsh, PUB1, home, launch_params, run  # noqa: F401  (home is a fixture)
 
 needs_keygen = pytest.mark.skipif(not shutil.which("ssh-keygen"), reason="needs ssh-keygen")
@@ -34,21 +34,21 @@ def test_a_launch_without_ssh_key_id_is_refused_before_anything_is_rented(home):
     api = FakeShadeform()
     p = launch_params()
     p.pop("ssh_key_id")
-    env = run("launch", api, params=p)
-    assert env.status == "failed" and "no SSH key to log in with" in env.error and "ssh-key-add --cloud all" in env.error
+    env = run("create", api, params=p)
+    assert env.status == "failed" and "no SSH key to log in with" in env.error and "ssh-key add --cloud all" in env.error
     assert api.creates() == []
 
 
 def test_a_key_id_that_is_not_in_the_account_is_refused_with_the_keys_that_are(home):
     api = FakeShadeform()
-    env = run("launch", api, params=launch_params(ssh_key_id="nope"))
+    env = run("create", api, params=launch_params(ssh_key_id="nope"))
     assert env.status == "failed" and "nope is not in your shadeform account" in env.error and "key-1 labagent-test" in env.error
     assert api.creates() == []
 
 
 def test_a_private_file_that_is_the_other_half_of_a_different_key_rents_nothing(home):
     api = FakeShadeform()
-    env = run("launch", api, params=launch_params(ssh_key_id="key-2", ssh_key_file="/keys/mine"))           # the stub file is the half of key-1
+    env = run("create", api, params=launch_params(ssh_key_id="key-2", ssh_key_file="/keys/mine"))           # the stub file is the half of key-1
     assert env.status == "failed" and api.creates() == []
     assert "mine" in env.error and FP1 in env.error and FP2 in env.error and "Nothing was rented" in env.error
     assert env.summary["cleanup"]["action"] == "nothing"                                                      # no VM, and the result says so
@@ -56,7 +56,7 @@ def test_a_private_file_that_is_the_other_half_of_a_different_key_rents_nothing(
 
 def test_a_matching_file_is_recorded_as_verified_and_shown_in_the_result(home):
     api = FakeShadeform()
-    env = run("launch", api, params=launch_params(ssh_key_file="/keys/mine"))
+    env = run("create", api, params=launch_params(ssh_key_file="/keys/mine"))
     assert env.status == "ok", env.to_dict()
     out = env.summary["outputs"]
     assert (out["ssh_key_id"], out["ssh_key_name"], out["ssh_key_fingerprint"], out["ssh_key_verified"]) == ("key-1", "labagent-test", FP1, True)
@@ -67,7 +67,7 @@ def test_the_key_file_comes_from_the_environment_when_the_job_cannot_set_it(home
     monkeypatch.setenv("LABAGENT_SSH_KEY_FILE", "/keys/from-env")
     seen = {}
     ssh = FakeSsh()
-    env = run("launch", FakeShadeform(), params=launch_params(), ssh=ssh, private_fingerprint=lambda f: seen.setdefault("file", f) and FP1)
+    env = run("create", FakeShadeform(), params=launch_params(), ssh=ssh, private_fingerprint=lambda f: seen.setdefault("file", f) and FP1)
     assert env.status == "ok" and seen["file"] == "/keys/from-env" and ssh.args[3] == "/keys/from-env"
     assert env.summary["outputs"]["ssh_key_verified"] is True
 
@@ -75,7 +75,7 @@ def test_the_key_file_comes_from_the_environment_when_the_job_cannot_set_it(home
 def test_without_a_key_file_the_launch_goes_ahead_but_says_the_key_is_not_checked(home, monkeypatch):
     monkeypatch.delenv("LABAGENT_SSH_KEY_FILE", raising=False)
     lines = []
-    env = run("launch", FakeShadeform(), params=launch_params(), log=lines.append)
+    env = run("create", FakeShadeform(), params=launch_params(), log=lines.append)
     assert env.status == "ok" and env.summary["outputs"]["ssh_key_verified"] is False
     assert any("not checked" in l for l in lines)
 
@@ -84,16 +84,16 @@ def test_a_key_the_cloud_shows_no_public_half_for_cannot_be_checked_but_is_not_r
     api = FakeShadeform()
     api.keys[0]["public_key"] = ""
     lines = []
-    env = run("launch", api, params=launch_params(ssh_key_file="/keys/mine"), log=lines.append)
+    env = run("create", api, params=launch_params(ssh_key_file="/keys/mine"), log=lines.append)
     assert env.status == "ok" and env.summary["outputs"]["ssh_key_verified"] is False
     assert any("cannot be checked" in l for l in lines)
 
 
 def test_a_job_may_not_choose_the_key_file_or_keep_a_failed_vm(home):
-    from labagent.run import run_pack_job
-    job = {"command": "launch", "pack": "gpu-notebooks", "name": "t", "run_id": "r", "mode": "dry-run"}
+    from labagent.jobs import run_job
+    job = {"kind": "vm", "name": "t", "run_id": "r", "mode": "dry-run"}
     for bad in ("ssh_key_file", "keep_on_failure"):
-        refused = run_pack_job({**job, "params": {bad: "yes"}})
+        refused = run_job("create", {**job, "params": {bad: "yes"}})
         assert refused.status == "failed" and bad in refused.error
 
 
@@ -101,7 +101,7 @@ def test_a_job_may_not_choose_the_key_file_or_keep_a_failed_vm(home):
 
 def test_an_ssh_login_that_never_works_deletes_the_vm_and_says_so(home):
     api = FakeShadeform()
-    env = run("launch", api, ssh=FakeSsh(down_for=10 ** 6), clock=ticks(), params=launch_params(ssh_key_file="/keys/mine"))
+    env = run("create", api, ssh=FakeSsh(down_for=10 ** 6), clock=ticks(), params=launch_params(ssh_key_file="/keys/mine"))
     assert env.status == "failed" and "step 'setup' failed: cannot log in to the VM over ssh" in env.error
     assert "labagent-test" in env.error and FP1 in env.error                                                  # which key was used, in the error itself
     assert deleted(api) == ["inst-1"] and api.instances["inst-1"]["status"] == "deleting"
@@ -112,14 +112,14 @@ def test_an_ssh_login_that_never_works_deletes_the_vm_and_says_so(home):
 
 def test_a_failure_in_any_later_step_deletes_the_vm_too(home):
     api = FakeShadeform()
-    env = run("launch", api, ssh=FakeSsh(fail="start-labs.sh partition"))
+    env = run("create", api, ssh=FakeSsh(fail="start-labs.sh partition"))
     assert env.status == "failed" and "splitting the GPUs" in env.error
     assert deleted(api) == ["inst-1"] and env.summary["cleanup"]["action"] == "deleted"
 
 
 def test_a_vm_that_never_becomes_active_is_deleted(home):
     api = FakeShadeform(statuses=("pending",))
-    env = run("launch", api, clock=ticks())
+    env = run("create", api, clock=ticks())
     assert env.status == "failed" and "not active yet" in env.error
     assert deleted(api) == ["inst-1"] and env.summary["cleanup"]["action"] == "deleted"
 
@@ -127,23 +127,23 @@ def test_a_vm_that_never_becomes_active_is_deleted(home):
 def test_a_crash_between_create_and_save_is_also_cleaned_up_by_name_and_tag(home):
     api = FakeShadeform()
     api("POST", "/v1/instances/create", {"name": host_name("t"), "tags": ["labagent", host_tag("t")]})       # created, state never saved
-    note = GpuNotebooks().on_failure(PackContext("gpu-notebooks", "t", GpuNotebooks().resolve(launch_params()), state={},
+    note = GpuNotebooks().on_failure(Context("gpu-notebooks", "t", GpuNotebooks().resolve(launch_params()), state={},
                                                  services={"provider": lambda pid: ShadeformProvider(http=api)}), "host")
     assert note == {"action": "deleted", "host_id": "inst-1"}
 
 
 def test_a_preflight_failure_has_nothing_to_clean_up_and_makes_no_delete_call(home):
     api = FakeShadeform()
-    env = run("launch", api, params=launch_params(hours=100))
+    env = run("create", api, params=launch_params(hours=100))
     assert env.status == "failed" and deleted(api) == [] and env.summary["cleanup"] == {"action": "nothing", "detail": "nothing was rented"}
     assert not any(c[0] == "GET" and c[1] == "/v1/instances" for c in api.calls)
 
 
 def test_keep_on_failure_leaves_the_vm_and_says_how_to_stop_it(home):
     api = FakeShadeform()
-    env = run("launch", api, ssh=FakeSsh(fail="start-labs.sh partition"), params=launch_params(keep_on_failure="yes"))
+    env = run("create", api, ssh=FakeSsh(fail="start-labs.sh partition"), params=launch_params(keep_on_failure="yes"))
     assert env.status == "failed" and deleted(api) == []
-    assert env.summary["cleanup"]["action"] == "kept" and "labagent destroy gpu-notebooks --name t" in env.summary["cleanup"]["detail"]
+    assert env.summary["cleanup"]["action"] == "kept" and "labagent instance delete t" in env.summary["cleanup"]["detail"]
     assert load_state("gpu-notebooks", "t")["host_id"] == "inst-1"                                           # so destroy can find it
 
 
@@ -154,10 +154,10 @@ def test_when_the_delete_itself_fails_the_state_is_kept_and_the_error_is_loud(ho
                 raise ApiError(500, '{"error": "cloud is down"}')
             return super().__call__(method, path, body)
     api = Stuck()
-    env = run("launch", api, ssh=FakeSsh(fail="start-labs.sh partition"))
+    env = run("create", api, ssh=FakeSsh(fail="start-labs.sh partition"))
     assert env.status == "failed" and "splitting the GPUs" in env.error                                      # the real error is not hidden
     note = env.summary["cleanup"]
-    assert note["action"] == "failed" and note["host_id"] == "inst-1" and "could not delete the VM" in note["detail"] and "labagent destroy" in note["detail"]
+    assert note["action"] == "failed" and note["host_id"] == "inst-1" and "could not delete the VM" in note["detail"] and "labagent instance delete t" in note["detail"]
     assert load_state("gpu-notebooks", "t")["host_id"] == "inst-1"
 
 
@@ -168,17 +168,17 @@ def test_ctrl_c_still_deletes_the_vm(home):
                 raise KeyboardInterrupt
             return super().run(command, stdin, timeout)
     api = FakeShadeform()
-    env = run("launch", api, ssh=Interrupted())
+    env = run("create", api, ssh=Interrupted())
     assert env.status == "failed" and "interrupted" in env.error
     assert deleted(api) == ["inst-1"] and env.summary["cleanup"]["action"] == "deleted"
 
 
 def test_a_lab_that_was_already_working_is_not_deleted_by_a_failed_rerun(home):
     api = FakeShadeform()
-    assert run("launch", api).status == "ok"
+    assert run("create", api).status == "ok"
     assert load_state("gpu-notebooks", "t")["ready"] is True
     pack = GpuNotebooks()
-    ctx = PackContext("gpu-notebooks", "t", pack.resolve(launch_params()), state=load_state("gpu-notebooks", "t"),
+    ctx = Context("gpu-notebooks", "t", pack.resolve(launch_params()), state=load_state("gpu-notebooks", "t"),
                       services={"provider": lambda pid: ShadeformProvider(http=api)})
     note = pack.on_failure(ctx, "labs")
     assert note["action"] == "kept" and deleted(api) == []
@@ -186,8 +186,8 @@ def test_a_lab_that_was_already_working_is_not_deleted_by_a_failed_rerun(home):
 
 def test_destroy_still_removes_what_a_kept_vm_left(home):
     api = FakeShadeform()
-    run("launch", api, ssh=FakeSsh(fail="start-labs.sh partition"), params=launch_params(keep_on_failure="yes"))
-    env = run("destroy", api)
+    run("create", api, ssh=FakeSsh(fail="start-labs.sh partition"), params=launch_params(keep_on_failure="yes"))
+    env = run("delete", api)
     assert env.status == "ok" and deleted(api) == ["inst-1"] and not state_path("gpu-notebooks", "t").exists()
 
 
@@ -218,7 +218,7 @@ def test_ensure_key_creates_a_private_file_only_the_owner_can_read_and_never_ove
 
 
 def test_a_missing_or_unreadable_key_file_is_a_plain_error(tmp_path):
-    with pytest.raises(ComputeError, match="does not exist.*ssh-key-add"):
+    with pytest.raises(ComputeError, match="does not exist.*ssh-key add"):
         keyfiles.public_half(str(tmp_path / "nope"))
     junk = tmp_path / "junk"
     junk.write_text("not a key")
@@ -246,7 +246,7 @@ def test_the_ssh_key_add_command_makes_the_file_registers_only_the_public_half_a
     api = FakeShadeform()
     monkeypatch.setitem(providers.PROVIDERS, "shadeform", lambda: ShadeformProvider(http=api))
     f = tmp_path / "keys" / "console"
-    argv = ["compute", "ssh-key-add", "--cloud", "shadeform", "--name", "labagent-console", "--file", str(f), "--json"]
+    argv = ["ssh-key", "add", "--cloud", "shadeform", "--name", "labagent-console", "--file", str(f), "--json"]
     assert cli.main(argv) == 0
     first = json.loads(capsys.readouterr().out)
     assert first["schema"] == "compute.ssh-key/1" and first["status"] == "ok"
@@ -261,10 +261,10 @@ def test_the_ssh_key_add_command_makes_the_file_registers_only_the_public_half_a
 
 
 def test_the_ssh_key_add_command_needs_a_cloud_and_a_sane_name(home, monkeypatch, capsys):
-    assert cli.main(["compute", "ssh-key-add", "--name", "x", "--json"]) == 2
+    assert cli.main(["ssh-key", "add", "--name", "x", "--json"]) == 2
     assert "--cloud is required" in json.loads(capsys.readouterr().out)["error"]
     monkeypatch.setitem(providers.PROVIDERS, "shadeform", lambda: ShadeformProvider(http=FakeShadeform()))
-    assert cli.main(["compute", "ssh-key-add", "--cloud", "shadeform", "--name", "bad;name", "--json"]) == 2
+    assert cli.main(["ssh-key", "add", "--cloud", "shadeform", "--name", "bad;name", "--json"]) == 2
     assert "--name must be" in json.loads(capsys.readouterr().out)["error"]
 
 
@@ -272,6 +272,6 @@ def test_the_listing_shows_fingerprints_and_never_the_private_field(home, monkey
     api = FakeShadeform()
     api.keys[1]["private_key"] = "-----BEGIN OPENSSH PRIVATE KEY----- SECRET"
     monkeypatch.setitem(providers.PROVIDERS, "shadeform", lambda: ShadeformProvider(http=api))
-    assert cli.main(["compute", "ssh-keys", "--cloud", "shadeform"]) == 0
+    assert cli.main(["ssh-key", "list", "--cloud", "shadeform"]) == 0
     out = capsys.readouterr().out
     assert FP1 in out and FP2 in out and "SECRET" not in out and "PRIVATE" not in out

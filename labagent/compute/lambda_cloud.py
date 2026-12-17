@@ -5,15 +5,15 @@ What differs from Shadeform, and how it is handled here:
 - Lambda is one datacenter company, so `vendor` means nothing: it is always `lambda` and is ignored on launch.
 - Instance types are Lambda's own names (`gpu_1x_h100_pcie`). The familiar shapes work too: `H100` is the cheapest one-GPU H100 in the
   region, `H100x8` the eight-GPU one, so `instance_type=H100 location=north-america` means the same thing on every cloud.
-- An SSH key is chosen by NAME at launch. The pack's `ssh_key_id` is the key's id, and the provider looks the name up.
+- An SSH key is chosen by NAME at launch. The `ssh_key_id` setting is the key's id, and the provider looks the name up.
 - There is NO automatic deletion (the API has no such setting), so `hours` cannot be enforced by the cloud. `auto_delete = False` makes
-  the pack say so, and a launch that fails still deletes its own VM. Until you `destroy` it, a Lambda VM bills.
+  labagent say so, and a launch that fails still deletes its own VM. Until you `destroy` it, a Lambda VM bills.
 - A new Lambda account lets in only SSH and ping. The labs are served on 80 and 443, so a launch attaches a firewall ruleset that opens
   exactly those two TCP ports (one per region, named `labagent-web-<region>`, created on first use and reused after). It is never
   deleted by labagent, because other instances may share it, and the account's global rules are never touched.
 - Only x86_64 types are offered: the lab image is built for it, so the ARM GH200 is left out.
 - Lambda boots a Ubuntu image as user `ubuntu`. The default image is Lambda Stack 24.04 (NVIDIA driver and CUDA). Docker and its NVIDIA runtime are NOT confirmed there:
-  the pack's installer checks for them and stops with a plain message, and a failed launch deletes the VM.
+  labagent's installer checks for them and stops with a plain message, and a failed launch deletes the VM.
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ VENDOR = "lambda"
 SSH_USER = "ubuntu"
 DEFAULT_IMAGE = "lambda-stack-24-04"
 WEB_RULESET = "labagent-web"
-TAG_MAX = 128                                      # Lambda's limit on a tag value; the pack's tag is cut to it on both create and find
+TAG_MAX = 128                                      # Lambda's limit on a tag value; labagent's tag is cut to it on both create and find
 IMAGES = ("lambda-stack-24-04", "gpu-base-24-04", "lambda-stack-22-04", "gpu-base-22-04")      # families with CUDA and Docker, x86_64
 
 # A region's code starts with where it is. Lambda's descriptions ("Utah, USA", "Germany") carry no country code, so the code is used.
@@ -193,7 +193,7 @@ class LambdaProvider(Provider):
         except ApiError as e:
             raise self._fail(e, "add the SSH key")
         if not data.get("id"):
-            raise ComputeError("Lambda accepted the SSH key but returned no id: run `labagent compute ssh-keys --cloud lambda` to find it")
+            raise ComputeError("Lambda accepted the SSH key but returned no id: run `labagent ssh-key list --cloud lambda` to find it")
         return SshKey(id=str(data["id"]), name=name, fingerprint=want), True
 
     # ---- host lifecycle ----
@@ -204,7 +204,7 @@ class LambdaProvider(Provider):
         menu = "; ".join(f"region={o.region} {o.instance_type} ${o.hourly_usd:.2f}/h" for o in offers[:5]) or "none available right now"
 
         def refuse(why: str) -> ComputeError:
-            return ComputeError(f"{why}. Available {spec.instance_type}: {menu}. See all: labagent compute offers --cloud lambda --type {spec.instance_type}")
+            return ComputeError(f"{why}. Available {spec.instance_type}: {menu}. See all: labagent offer list --cloud lambda --type {spec.instance_type}")
         if not spec.region:
             raise refuse("set region (or location, to let labagent pick the cheapest)")
         match = [o for o in offers if o.region == spec.region]
@@ -252,7 +252,7 @@ class LambdaProvider(Provider):
     def create(self, spec: HostSpec) -> str:
         key = next((k for k in self.ssh_keys() if k.id == spec.ssh_key_id), None)
         if key is None:
-            raise ComputeError(f"SSH key {spec.ssh_key_id or '(none)'} is not in your Lambda account: see labagent compute ssh-keys --cloud lambda")
+            raise ComputeError(f"SSH key {spec.ssh_key_id or '(none)'} is not in your Lambda account: see labagent ssh-key list --cloud lambda")
         if not spec.region:
             raise ComputeError("set region")
         offers = self.offers(OfferQuery(instance_type=spec.instance_type, region=spec.region))

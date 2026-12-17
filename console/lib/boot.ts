@@ -22,9 +22,9 @@ export function settingsProblems(env: Record<string, string | undefined> = proce
   return p;
 }
 
-/** Make the labs table match `labagent packs --json`. */
+/** Make the labs table match `labagent instance kinds --json`. */
 export async function loadCatalog(bin = process.env.LABAGENT_BIN ?? 'labagent'): Promise<{ total: number; retired: number }> {
-  const { stdout } = await run(bin, ['packs', '--json'], { env: childEnv(), maxBuffer: 10_000_000, timeout: 60_000 });
+  const { stdout } = await run(bin, ['instance', 'kinds', '--json'], { env: childEnv(), maxBuffer: 10_000_000, timeout: 60_000 });
   return syncLabs(stdout);
 }
 

@@ -1,4 +1,4 @@
-"""`labagent compute offers` and `labagent compute ssh-keys`: parsing, filtering, output shape and exit codes, against a fake API."""
+"""`labagent offer list` and `labagent ssh-key list`: parsing, filtering, output shape and exit codes, against a fake API."""
 import base64
 import json
 from urllib.parse import parse_qs, urlparse
@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 from labagent import cli
-from labagent.packs.base import PackError
+from labagent.engine import StepError
 from labagent.compute import cli as offers_cli
 from labagent.compute import providers
 from labagent.compute.providers import ApiError, OfferQuery, ShadeformProvider
@@ -129,12 +129,12 @@ def test_a_shape_missing_optional_fields_is_still_listed():
 def test_api_errors_are_plain_messages():
     def refuse(method, path, body=None):
         raise ApiError(401, "nope")
-    with pytest.raises(PackError, match="rejected the API key"):
+    with pytest.raises(StepError, match="rejected the API key"):
         ShadeformProvider(http=refuse).offers(OfferQuery())
 
     def boom(method, path, body=None):
         raise ApiError(500, '{"error": "backend down"}')
-    with pytest.raises(PackError, match="could not list instance types.*backend down"):
+    with pytest.raises(StepError, match="could not list instance types.*backend down"):
         ShadeformProvider(http=boom).offers(OfferQuery())
 
 
@@ -148,7 +148,7 @@ def test_ssh_keys_never_carry_key_material():
 def test_the_pack_check_still_refuses_with_a_menu_that_points_at_offers():
     p, _ = provider()
     spec = providers.HostSpec(name="x", instance_type="H100", vendor="alpha", region="nowhere")
-    with pytest.raises(PackError, match=r"not available on alpha in nowhere.*vendor=alpha region=us-1 \$1.99/h.*labagent compute offers --cloud shadeform --type H100"):
+    with pytest.raises(StepError, match=r"not available on alpha in nowhere.*vendor=alpha region=us-1 \$1.99/h.*labagent offer list --cloud shadeform --type H100"):
         p.validate(spec)
 
 
@@ -162,7 +162,7 @@ def api(monkeypatch):
 
 
 def test_offers_json_is_a_stable_machine_shape(api, capsys):
-    assert cli.main(["compute", "offers", "--cloud", "shadeform", "--gpu", "H100", "--json"]) == 0
+    assert cli.main(["offer", "list", "--cloud", "shadeform", "--gpu", "H100", "--json"]) == 0
     doc = json.loads(capsys.readouterr().out)
     assert set(doc) == {"schema", "status", "cloud", "cloud_title", "fetched_at", "count", "returned", "warnings", "offers"}
     assert (doc["schema"], doc["status"], doc["cloud"], doc["cloud_title"], doc["count"]) == ("compute.offers/1", "ok", "shadeform", "Shadeform", 2)
@@ -174,57 +174,57 @@ def test_offers_json_is_a_stable_machine_shape(api, capsys):
 
 
 def test_the_launch_block_is_what_the_pack_takes():
-    from labagent.packs.gpu_notebooks.pack import GpuNotebooks
+    from labagent.kinds.vm import GpuNotebooks
     names = {p.name for p in GpuNotebooks().params}
     o = ShadeformProvider(http=Fake()).offers(OfferQuery())[0]
     assert set(offers_cli.launch_params("shadeform", o)) <= names
 
 
 def test_max_labs_is_only_estimated_for_known_gpus(api, capsys):
-    cli.main(["compute", "offers", "--cloud", "shadeform", "--json", "--all"])
+    cli.main(["offer", "list", "--cloud", "shadeform", "--json", "--all"])
     by = {(o["instance_type"], o["region"]): o["max_labs"] for o in json.loads(capsys.readouterr().out)["offers"]}
     assert by[("H100", "us-1")] == 7 and by[("H100x8", "us-1")] == 56 and by[("A100_80Gx2", "us-3")] == 14 and by[("L40S", "us-2")] is None
 
 
 def test_limit_and_counts(api, capsys):
-    cli.main(["compute", "offers", "--cloud", "shadeform", "--json", "--limit", "1"])
+    cli.main(["offer", "list", "--cloud", "shadeform", "--json", "--limit", "1"])
     doc = json.loads(capsys.readouterr().out)
     assert (doc["count"], doc["returned"], len(doc["offers"])) == (4, 1, 1)
     assert doc["offers"][0]["vendor"] == "gamma"
 
 
 def test_table_shows_the_next_command_and_the_os_images(api, capsys):
-    assert cli.main(["compute", "offers", "--cloud", "shadeform", "--gpu", "H100"]) == 0
+    assert cli.main(["offer", "list", "--cloud", "shadeform", "--gpu", "H100"]) == 0
     out = capsys.readouterr().out
     assert "alpha" in out and OS_A in out and f"{OS_A}, {OS_B}" in out
-    assert "--param cloud=shadeform --param instance_type=H100 --param vendor=alpha --param region=us-1" in out
+    assert "labagent instance create <name> --cloud shadeform --gpu H100 --param vendor=alpha --param region=us-1" in out
     assert out.index("alpha") < out.index("beta")                              # cheapest first
 
 
 def test_table_hides_the_stock_column_until_all(api, capsys):
-    cli.main(["compute", "offers", "--cloud", "shadeform", "--gpu", "H100"])
+    cli.main(["offer", "list", "--cloud", "shadeform", "--gpu", "H100"])
     assert "STOCK" not in capsys.readouterr().out
-    cli.main(["compute", "offers", "--cloud", "shadeform", "--gpu", "H100", "--all"])
+    cli.main(["offer", "list", "--cloud", "shadeform", "--gpu", "H100", "--all"])
     out = capsys.readouterr().out
     assert "STOCK" in out and "H100x8" in out
 
 
 def test_table_says_how_many_more_exist(api, capsys):
-    cli.main(["compute", "offers", "--cloud", "shadeform", "--limit", "1"])
+    cli.main(["offer", "list", "--cloud", "shadeform", "--limit", "1"])
     assert "3 more not shown" in capsys.readouterr().out
 
 
 def test_no_match_is_not_an_error(api, capsys):
-    assert cli.main(["compute", "offers", "--cloud", "shadeform", "--gpu", "H100", "--gpus", "8"]) == 0
+    assert cli.main(["offer", "list", "--cloud", "shadeform", "--gpu", "H100", "--gpus", "8"]) == 0
     assert "No offers match right now" in capsys.readouterr().out
-    assert cli.main(["compute", "offers", "--cloud", "shadeform", "--gpu", "H100", "--gpus", "8", "--json"]) == 0
+    assert cli.main(["offer", "list", "--cloud", "shadeform", "--gpu", "H100", "--gpus", "8", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["offers"] == []
 
 
 def test_control_characters_from_the_api_never_reach_the_terminal(monkeypatch, capsys):
     evil = {"instance_types": [shape("al\x1b[2Jpha", "H100", "H100", 1, 100, [("us\x07-1", True, "on_demand")])]}
     monkeypatch.setitem(providers.PROVIDERS, "shadeform", lambda: ShadeformProvider(http=Fake(types=evil)))
-    cli.main(["compute", "offers", "--cloud", "shadeform"])
+    cli.main(["offer", "list", "--cloud", "shadeform"])
     out = capsys.readouterr().out
     assert "\x1b" not in out and "\x07" not in out and "al?[2Jpha" in out
 
@@ -232,17 +232,17 @@ def test_control_characters_from_the_api_never_reach_the_terminal(monkeypatch, c
 def test_the_next_command_is_safe_to_paste_into_a_shell(monkeypatch, capsys):
     evil = {"instance_types": [shape("a;touch${IFS}pwned", "H100", "H100", 1, 100, [("us-1", True, "on_demand")])]}
     monkeypatch.setitem(providers.PROVIDERS, "shadeform", lambda: ShadeformProvider(http=Fake(types=evil)))
-    cli.main(["compute", "offers", "--cloud", "shadeform"])
-    line = next(ln for ln in capsys.readouterr().out.splitlines() if ln.strip().startswith("labagent launch"))
+    cli.main(["offer", "list", "--cloud", "shadeform"])
+    line = next(ln for ln in capsys.readouterr().out.splitlines() if ln.strip().startswith("labagent instance create"))
     assert "'vendor=a;touch${IFS}pwned'" in line                               # one quoted word, not a command
 
 
 def test_ssh_keys_table_and_json(api, capsys):
-    assert cli.main(["compute", "ssh-keys", "--cloud", "shadeform"]) == 0
+    assert cli.main(["ssh-key", "list", "--cloud", "shadeform"]) == 0
     out = capsys.readouterr().out
     assert "key-1" in out and "laptop" in out and "Managed" in out and "AAAA" not in out and "SECRET" not in out and "a2V5LXR3bw" not in out
     assert providers.fingerprint_of(KEYS["ssh_keys"][1]["public_key"]) in out
-    assert cli.main(["compute", "ssh-keys", "--cloud", "shadeform", "--json"]) == 0
+    assert cli.main(["ssh-key", "list", "--cloud", "shadeform", "--json"]) == 0
     doc = json.loads(capsys.readouterr().out)
     assert doc["ssh_keys"] == [{"id": "key-1", "name": "laptop", "is_default": False, "fingerprint": ""},          # not a real key line: no fingerprint
                                {"id": "key-2", "name": "Managed", "is_default": True, "fingerprint": providers.fingerprint_of(KEYS["ssh_keys"][1]["public_key"])}]
@@ -251,15 +251,15 @@ def test_ssh_keys_table_and_json(api, capsys):
 
 def test_no_keys_in_the_account(monkeypatch, capsys):
     monkeypatch.setitem(providers.PROVIDERS, "shadeform", lambda: ShadeformProvider(http=Fake(keys={"ssh_keys": []})))
-    assert cli.main(["compute", "ssh-keys", "--cloud", "shadeform"]) == 0
+    assert cli.main(["ssh-key", "list", "--cloud", "shadeform"]) == 0
     assert "No SSH keys" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("argv,message", [
-    (["compute", "offers", "--cloud", "nowhere"], "unknown cloud"),
-    (["compute", "ssh-keys"], "--cloud is required"),
-    (["compute", "offers", "--cloud", "shadeform", "--limit", "0"], "--limit must be 1 or more"),
-    (["compute", "offers", "--cloud", "shadeform", "--gpus", "0"], "--gpus must be 1 or more"),
+    (["offer", "list", "--cloud", "nowhere"], "unknown cloud"),
+    (["ssh-key", "list"], "--cloud is required"),
+    (["offer", "list", "--cloud", "shadeform", "--limit", "0"], "--limit must be 1 or more"),
+    (["offer", "list", "--cloud", "shadeform", "--gpus", "0"], "--gpus must be 1 or more"),
 ])
 def test_bad_input_exits_2_with_a_message(api, capsys, argv, message):
     assert cli.main(argv) == 2
@@ -269,7 +269,7 @@ def test_bad_input_exits_2_with_a_message(api, capsys, argv, message):
 def test_a_missing_key_exits_2_and_never_prints_one(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("LABAGENT_HOME", str(tmp_path))
     monkeypatch.delenv("SHADEFORM_API_KEY", raising=False)
-    assert cli.main(["compute", "offers", "--cloud", "shadeform"]) == 2
+    assert cli.main(["offer", "list", "--cloud", "shadeform"]) == 2
     assert "no Shadeform API key" in capsys.readouterr().err
 
 
@@ -277,19 +277,14 @@ def test_a_rejected_key_exits_2(monkeypatch, capsys):
     def refuse(method, path, body=None):
         raise ApiError(403, "forbidden")
     monkeypatch.setitem(providers.PROVIDERS, "shadeform", lambda: ShadeformProvider(http=refuse))
-    assert cli.main(["compute", "ssh-keys", "--cloud", "shadeform"]) == 2
+    assert cli.main(["ssh-key", "list", "--cloud", "shadeform"]) == 2
     assert "rejected the API key" in capsys.readouterr().err
-
-
-def test_the_commands_are_not_mistaken_for_plain_english(api, capsys):
-    """Anything that is not a known command goes to the language model front end, so both names must be in KNOWN."""
-    assert "compute" in cli.KNOWN
 
 
 def test_offers_without_a_cloud_and_without_any_key_says_what_to_do(monkeypatch, capsys):
     from labagent import cli
     monkeypatch.setattr(providers, "catalog", lambda: [{"id": "x", "title": "x", "capabilities": ["offers"], "credentials": {"configured": False}, "warnings": []}])
-    assert cli.main(["compute", "offers", "--gpu", "H100"]) == 2
+    assert cli.main(["offer", "list", "--gpu", "H100"]) == 2
     err = capsys.readouterr().err
     assert "no cloud has an API key set" in err and "--cloud" in err
 
@@ -308,4 +303,4 @@ def test_the_three_vm_mode_examples_dry_run_and_set_their_mode(name, mode, tmp_p
     f = pathlib.Path(__file__).resolve().parent.parent / "examples" / f"launch.{name}.example.yaml"
     assert yaml.safe_load(f.read_text())["params"]["mode"] == mode
     monkeypatch.setenv("LABAGENT_HOME", str(tmp_path))
-    assert cli.main(["launch", "-f", str(f), "--dry-run", "--output", str(tmp_path / "out.json")]) == 0
+    assert cli.main(["instance", "create", "-f", str(f), "--dry-run", "--output", str(tmp_path / "out.json")]) == 0

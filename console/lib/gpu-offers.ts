@@ -1,4 +1,4 @@
-// What a GPU launch would rent, before it rents it: `labagent compute offers --json`, read-only. Two views of the same data:
+// What a GPU launch would rent, before it rents it: `labagent offer list --json`, read-only. Two views of the same data:
 // - offers for one choice in the launch form (card, GPU count, location, cloud, price ceiling). The launch names one exactly, and the server checks it
 //   against a fresh list again, so the browser can pick among offers but never make one up;
 // - the inventory: every GPU machine on every cloud with a key here, grouped by GPU type, for the marketplace on the landing page and the form's GPU list.
@@ -33,7 +33,7 @@ function once<T>(key: string, run: () => Promise<T>): Promise<T> {
 }
 const SHOWN = 25;
 const cache = new Map<string, { at: number; list: OfferList }>();
-/** The kind of compute the console launches labs on today (the gpu-notebooks pack on a VM). Other kinds are listed, not launched. */
+/** The kind of compute the console launches labs on today (labagent's vm instance kind). Other kinds are listed, not launched. */
 export const LAUNCHABLE_KIND = 'vm';
 const SAFE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/;          // ids labagent gets back: plain names only
 
@@ -86,7 +86,7 @@ export function parseOffers(doc: unknown, q: OfferQuery): OfferList {
 
 function runOffers(q: OfferQuery): Promise<unknown> {
   // No --gpu: labagent's family match would also return other shapes; the exact GPU type is matched above.
-  const args = ['compute', 'offers', '--gpus', String(q.gpus), '--max-price', String(priceCapUsd(q.card) * q.gpus), '--json'];
+  const args = ['offer', 'list', '--gpus', String(q.gpus), '--max-price', String(priceCapUsd(q.card) * q.gpus), '--json'];
   if (q.cloud !== 'auto') args.push('--cloud', q.cloud);
   if (q.location !== 'any') args.push('--location', q.location);
   return labagentJson(args);
@@ -168,7 +168,7 @@ export function parseInventory(doc: unknown, env: Record<string, string | undefi
 /** Every GPU machine on the clouds whose keys are set here, free or sold out, at most five minutes old (before `inventoryFor`). */
 export async function findInventory(fresh = false): Promise<Inventory> {
   if (inventoryCache && Date.now() - inventoryCache.at < (fresh ? FRESH_MS : INVENTORY_TTL_MS)) return inventoryCache.inv;
-  const inv = parseInventory(await once('inventory', () => labagentJson(['compute', 'offers', '--all', '--json'])));
+  const inv = parseInventory(await once('inventory', () => labagentJson(['offer', 'list', '--all', '--json'])));
   inventoryCache = { at: Date.now(), inv };
   return inv;
 }

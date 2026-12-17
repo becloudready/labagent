@@ -1,4 +1,4 @@
-/** The document `labagent run --job` executes. Mirrors labagent's job contract (docs/job-contract.md). */
+/** A job as the console stores and queues it. The worker turns it into labagent's job document (docs/job-contract.md): see labagentJob in lib/worker/run.ts. */
 export interface JobDoc {
   run_id: string;
   command: string;

@@ -13,10 +13,10 @@ import pytest
 
 from labagent.compute import providers
 from labagent.compute.providers import ApiError, HostSpec, ShadeformProvider, read_secret
-from labagent.packs import registry
-from labagent.packs.base import load_state, run_pack
-from labagent.packs.gpu_notebooks import pack as pack_module
-from labagent.packs.gpu_notebooks.pack import GpuNotebooks, credentials_path, default_hostname, host_name, host_tag, login_path
+from labagent import kinds as registry
+from labagent.engine import load_state, run_steps
+from labagent.kinds import vm as pack_module
+from labagent.kinds.vm import GpuNotebooks, credentials_path, default_hostname, host_name, host_tag, login_path
 from tests.test_packaging import patterns
 
 KEY = "sf-test-key-0123456789"
@@ -162,25 +162,24 @@ def svc(api, ssh=None, public=200, **extra):
 
 
 def run(action, api, name="t", params=None, log=None, **extra):
-    return run_pack(GpuNotebooks(), action, name, params if params is not None else launch_params(), services=svc(api, **extra), log=log)
+    return run_steps(GpuNotebooks(), action, name, params if params is not None else launch_params(), services=svc(api, **extra), log=log)
 
 
 # ---- registration and dry run ----
 
 def test_registered_and_dry_run_touches_no_provider(home):
-    assert "gpu-notebooks" in registry.all_packs()
-    assert registry.resolve("gpu-labs").id == "gpu-notebooks"
+    assert registry.get("vm").store == "gpu-notebooks"
 
     def boom(_):
         raise AssertionError("dry run must not build a provider or need a key")
-    env = run_pack(GpuNotebooks(), "launch", "t", launch_params(), dry_run=True, services={"provider": boom})
+    env = run_steps(GpuNotebooks(), "create", "t", launch_params(), dry_run=True, services={"provider": boom})
     assert [i["step"] for i in env.items] == ["preflight", "host", "setup", "access", "labs", "verify", "report"] and env.status == "ok"
 
 
 def test_unknown_provider_and_bad_hours_are_plain_errors(home):
-    env = run_pack(GpuNotebooks(), "launch", "t", launch_params(cloud="nope"), services={"provider": providers.make})
+    env = run_steps(GpuNotebooks(), "create", "t", launch_params(cloud="nope"), services={"provider": providers.make})
     assert env.status == "failed" and "unknown cloud 'nope'" in json.dumps(env.to_dict())
-    env = run("launch", FakeShadeform(), params=launch_params(hours=100))
+    env = run("create", FakeShadeform(), params=launch_params(hours=100))
     assert env.status == "failed" and "between 1 and 72" in json.dumps(env.to_dict())
 
 
@@ -233,7 +232,7 @@ def test_validate_returns_price_and_lists_options_when_unavailable(home):
 
 def test_create_request_matches_the_documented_call(home):
     api = FakeShadeform()
-    env = run("launch", api, name="demo")
+    env = run("create", api, name="demo")
     assert env.status == "ok", env.to_dict()
     (_, _, body), = api.creates()
     assert body["cloud"] == "massedcompute" and body["region"] == "desmoines-usa-1" and body["shade_instance_type"] == "H100"
@@ -246,71 +245,71 @@ def test_create_request_matches_the_documented_call(home):
 
 def test_optional_fields_are_left_out_not_sent_as_null(home):
     api = FakeShadeform()
-    run("launch", api, params={"vendor": "massedcompute", "region": "desmoines-usa-1", "ssh_key_id": "key-1"})
+    run("create", api, params={"vendor": "massedcompute", "region": "desmoines-usa-1", "ssh_key_id": "key-1"})
     (_, _, body), = api.creates()
     assert "os" not in body and body["ssh_key_id"] == "key-1"
 
 
 def test_rerun_after_success_creates_nothing_more(home):
     api = FakeShadeform()
-    run("launch", api)
-    env = run("launch", api)
+    run("create", api)
+    env = run("create", api)
     assert len(api.creates()) == 1 and env.summary["skipped"] >= 1
 
 
 def test_timeout_keeps_the_id_and_rerun_resumes_without_a_second_vm(home):
     api = FakeShadeform(statuses=("pending",))
     ticks = iter(range(0, 100000, 400))
-    env = run("launch", api, clock=lambda: next(ticks), params=launch_params(keep_on_failure="yes"))     # debugging: leave the VM running
+    env = run("create", api, clock=lambda: next(ticks), params=launch_params(keep_on_failure="yes"))     # debugging: leave the VM running
     assert env.status == "failed" and "not active yet" in json.dumps(env.to_dict())
     assert load_state("gpu-notebooks", "t")["host_id"] == "inst-1"       # saved before the wait
     api.statuses = ["active"]
-    env = run("launch", api)
+    env = run("create", api)
     assert env.status == "ok" and len(api.creates()) == 1
 
 
 def test_a_crash_between_create_and_save_is_adopted_by_name_and_tag(home):
     api = FakeShadeform()
     api("POST", "/v1/instances/create", {"name": host_name("t"), "tags": ["labagent", host_tag("t")]})   # created, state never saved
-    env = run("launch", api)
+    env = run("create", api)
     assert env.status == "ok" and len(api.creates()) == 1 and env.summary["outputs"]["host_id"] == "inst-1"
 
 
 def test_an_instance_with_the_same_name_but_no_tag_is_never_adopted_or_deleted(home):
     api = FakeShadeform()
     api("POST", "/v1/instances/create", {"name": host_name("t"), "tags": []})       # someone else's VM
-    env = run("launch", api)
+    env = run("create", api)
     assert len(api.creates()) == 2 and env.summary["outputs"]["host_id"] == "inst-2"
-    mine = run("destroy", api)
+    mine = run("delete", api)
     assert mine.status == "ok" and api.instances["inst-1"]["status"] == "pending" and api.instances["inst-2"]["status"] == "deleting"
 
 
 def test_provider_error_state_is_a_failure(home):
-    env = run("launch", FakeShadeform(statuses=("pending", "error")))
+    env = run("create", FakeShadeform(statuses=("pending", "error")))
     assert env.status == "failed" and "reports the VM as 'error'" in json.dumps(env.to_dict())
 
 
 def test_destroy_deletes_only_this_launch_and_is_repeatable(home):
     api = FakeShadeform()
-    run("launch", api, name="a")
-    run("launch", api, name="b")
-    env = run("destroy", api, name="a")
+    run("create", api, name="a")
+    run("create", api, name="b")
+    env = run("delete", api, name="a")
     assert env.status == "ok" and api.instances["inst-1"]["status"] == "deleting" and api.instances["inst-2"]["status"] != "deleting"
     assert load_state("gpu-notebooks", "a") == {}
-    assert run("destroy", api, name="a").status == "ok"                  # nothing left: still fine
+    assert run("delete", api, name="a").status == "ok"                  # nothing left: still fine
 
 
 def test_destroy_after_a_lost_state_file_finds_the_vm_by_name_and_tag(home):
     api = FakeShadeform()
     api("POST", "/v1/instances/create", {"name": host_name("t"), "tags": ["labagent", host_tag("t")]})
-    assert run("destroy", api).status == "ok" and api.instances["inst-1"]["status"] == "deleting"
+    assert run("delete", api).status == "ok" and api.instances["inst-1"]["status"] == "deleting"
 
 
 def test_delete_of_a_vm_the_provider_already_removed_is_not_an_error(home):
     api = FakeShadeform()
-    run("launch", api)
+    run("create", api)
     del api.instances["inst-1"]
-    assert run("destroy", api).status == "ok"
+    assert run("delete", api).status == "ok"
 
 
 # ---- secrets ----
@@ -328,7 +327,7 @@ def test_the_key_never_reaches_state_envelope_or_errors(home, monkeypatch):
     monkeypatch.setenv("SHADEFORM_API_KEY", KEY)
     monkeypatch.setattr(providers, "make_http", spying_http)
     ssh = FakeSsh()
-    env = run_pack(GpuNotebooks(), "launch", "t", launch_params(), services={**svc(None, ssh=ssh), "provider": providers.make})
+    env = run_steps(GpuNotebooks(), "create", "t", launch_params(), services={**svc(None, ssh=ssh), "provider": providers.make})
     assert env.status == "ok", env.to_dict()
     blob = json.dumps(env.to_dict()) + json.dumps(load_state("gpu-notebooks", "t")) + "".join(seen) + "".join(ssh.commands())
     assert KEY not in blob
@@ -337,7 +336,7 @@ def test_the_key_never_reaches_state_envelope_or_errors(home, monkeypatch):
 def test_auth_rejection_names_the_fix_not_the_key(home):
     def deny(m, p, b=None):
         raise ApiError(401, "unauthorized")
-    env = run_pack(GpuNotebooks(), "launch", "t", launch_params(), services={**svc(None), "provider": lambda pid: ShadeformProvider(http=deny)})
+    env = run_steps(GpuNotebooks(), "create", "t", launch_params(), services={**svc(None), "provider": lambda pid: ShadeformProvider(http=deny)})
     assert env.status == "failed" and "rejected the API key" in json.dumps(env.to_dict())
 
 
@@ -349,7 +348,7 @@ def tokens_in(ssh):
 
 def test_launch_ends_with_one_url_and_login_per_lab(home):
     ssh, logs = FakeSsh(), []
-    env = run("launch", FakeShadeform(), ssh=ssh, log=logs.append)
+    env = run("create", FakeShadeform(), ssh=ssh, log=logs.append)
     assert env.status == "ok", env.to_dict()
     cmds = ssh.commands()
     order = [next(i for i, c in enumerate(cmds) if key in c) for key in ("labs.env", "tee /opt/labagent/start-labs.sh", "start-labs.sh partition",
@@ -371,7 +370,7 @@ def test_launch_ends_with_one_url_and_login_per_lab(home):
 
 def test_tokens_travel_on_stdin_never_on_a_command_line(home):
     ssh = FakeSsh()
-    run("launch", FakeShadeform(), ssh=ssh)
+    run("create", FakeShadeform(), ssh=ssh)
     for tok in tokens_in(ssh):
         assert not any(tok in c for c in ssh.commands())
     assert all(len(t) == 32 for t in tokens_in(ssh)) and len(set(tokens_in(ssh))) == 7
@@ -379,7 +378,7 @@ def test_tokens_travel_on_stdin_never_on_a_command_line(home):
 
 def test_settings_file_carries_the_choices(home):
     ssh = FakeSsh()
-    run("launch", FakeShadeform(), ssh=ssh, params=launch_params(mig_profile="2g.20gb", tls="internal", image="example/lab:1", domain="example.com"))
+    run("create", FakeShadeform(), ssh=ssh, params=launch_params(mig_profile="2g.20gb", tls="internal", image="example/lab:1", domain="example.com"))
     env_file = next(stdin for c, stdin in ssh.calls if "labs.env" in c)
     assert "PROFILE='2g.20gb'" in env_file and "TLS='internal'" in env_file and "IMAGE='example/lab:1'" in env_file
     assert "DOMAIN='example.com'" in env_file and "LABS_DIR='/home/shadeform/labs'" in env_file
@@ -387,7 +386,7 @@ def test_settings_file_carries_the_choices(home):
 
 def test_labs_param_limits_the_count_and_ssh_uses_the_key_file(home):
     ssh = FakeSsh()
-    env = run("launch", FakeShadeform(), ssh=ssh, params=launch_params(labs=3, ssh_key_file="/keys/id"))
+    env = run("create", FakeShadeform(), ssh=ssh, params=launch_params(labs=3, ssh_key_file="/keys/id"))
     assert env.status == "ok" and len(ssh.csv.splitlines()) == 4
     assert ssh.args[0] == "203.0.113.7" and ssh.args[1] == "shadeform" and ssh.args[3] == "/keys/id" and ssh.args[4].endswith(".known_hosts")
 
@@ -395,22 +394,22 @@ def test_labs_param_limits_the_count_and_ssh_uses_the_key_file(home):
 def test_rerun_keeps_the_same_logins_so_learners_stay_logged_in(home):
     first, second = FakeSsh(), FakeSsh()
     api = FakeShadeform()
-    run("launch", api, ssh=first)
-    run("launch", api, ssh=second)
+    run("create", api, ssh=first)
+    run("create", api, ssh=second)
     assert tokens_in(first) == tokens_in(second) and len(api.creates()) == 1
 
 
 def test_ssh_that_comes_up_late_is_waited_for_and_one_that_never_does_is_explained(home):
     late = FakeSsh(down_for=3)
-    assert run("launch", FakeShadeform(), ssh=late).status == "ok"
+    assert run("create", FakeShadeform(), ssh=late).status == "ok"
     ticks = iter(range(0, 10 ** 6, 100))
-    env = run("launch", FakeShadeform(), name="u", ssh=FakeSsh(down_for=10 ** 6), clock=lambda: next(ticks))
+    env = run("create", FakeShadeform(), name="u", ssh=FakeSsh(down_for=10 ** 6), clock=lambda: next(ticks))
     assert env.status == "failed" and "ssh_key_file" in json.dumps(env.to_dict())
 
 
 def test_a_remote_failure_shows_the_scripts_own_message_without_any_token(home):
     ssh = FakeSsh(fail="start-labs.sh labs")
-    env = run("launch", FakeShadeform(), ssh=ssh)
+    env = run("create", FakeShadeform(), ssh=ssh)
     text = json.dumps(env.to_dict())
     assert env.status == "failed" and "cannot pull the image" in text and "starting the lab containers" in text
     assert not any(t in text for t in tokens_in(ssh))
@@ -418,54 +417,54 @@ def test_a_remote_failure_shows_the_scripts_own_message_without_any_token(home):
 
 def test_sshd_closing_the_connection_right_after_the_first_login_is_retried(home):
     logs = []
-    env = run("launch", FakeShadeform(), ssh=FakeSsh(drop={"echo $HOME": 3}), log=logs.append)
+    env = run("create", FakeShadeform(), ssh=FakeSsh(drop={"echo $HOME": 3}), log=logs.append)
     assert env.status == "ok" and "ssh lost the connection" in "\n".join(logs)
 
 
 def test_sshd_that_keeps_closing_the_connection_still_fails(home):
-    env = run("launch", FakeShadeform(), ssh=FakeSsh(drop={"echo $HOME": 10 ** 6}))
+    env = run("create", FakeShadeform(), ssh=FakeSsh(drop={"echo $HOME": 10 ** 6}))
     text = json.dumps(env.to_dict())
     assert env.status == "failed" and "reading the home directory failed" in text and "Connection closed" in text
 
 
 def test_a_failed_lab_shows_dockers_own_reason(home):
     err = "docker: Error response from daemon: unknown or invalid runtime name: nvidia.\nERROR: cannot start lab-01\n"
-    env = run("launch", FakeShadeform(), ssh=FakeSsh(fail="start-labs.sh labs", fail_err=err))
+    env = run("create", FakeShadeform(), ssh=FakeSsh(fail="start-labs.sh labs", fail_err=err))
     text = json.dumps(env.to_dict())
     assert env.status == "failed" and "cannot start lab-01" in text and "invalid runtime name: nvidia" in text
 
 
 @pytest.mark.parametrize("kw,why", [({"anon": 200}, "WITHOUT its token"), ({"gpu": "2 NVIDIA H100 PCIe 81559"}, "exactly one GPU slice")])
 def test_a_lab_that_is_open_or_sees_more_than_its_slice_fails_the_launch(home, kw, why):
-    env = run("launch", FakeShadeform(), ssh=FakeSsh(**kw))
+    env = run("create", FakeShadeform(), ssh=FakeSsh(**kw))
     assert env.status == "failed" and why in json.dumps(env.to_dict())
 
 
 def test_labs_not_reachable_from_the_internet_are_a_warning_with_a_tunnel(home):
     logs, ticks = [], iter(range(0, 10 ** 6, 100))
-    env = run("launch", FakeShadeform(), public=None, log=logs.append, clock=lambda: next(ticks))
+    env = run("create", FakeShadeform(), public=None, log=logs.append, clock=lambda: next(ticks))
     assert env.status == "ok" and env.summary["outputs"]["public_ok"] is False
     text = "\n".join(logs)
     assert "not reachable from here" in text and "ssh -N -L 8801:localhost:8801" in text and "-L 8807:localhost:8807" in text
 
 
 def test_no_slices_is_a_plain_failure(home):
-    env = run("launch", FakeShadeform(), ssh=FakeSsh(slices=0))
+    env = run("create", FakeShadeform(), ssh=FakeSsh(slices=0))
     assert env.status == "failed" and "no MIG slices" in json.dumps(env.to_dict())
 
 
 @pytest.mark.parametrize("bad", [{"mig_profile": "1g.10gb; rm -rf /"}, {"image": "x y"}, {"tls": "yes"}, {"labs": 100}, {"labs": "many"}, {"domain": "a b"}])
 def test_lab_settings_are_validated_before_anything_is_created(home, bad):
     api = FakeShadeform()
-    env = run("launch", api, params=launch_params(**bad))
+    env = run("create", api, params=launch_params(**bad))
     assert env.status == "failed" and api.creates() == []
 
 
 def test_destroy_also_removes_the_local_logins(home):
     api = FakeShadeform()
-    run("launch", api)
+    run("create", api)
     assert credentials_path("t").exists()
-    assert run("destroy", api).status == "ok" and not credentials_path("t").exists()
+    assert run("delete", api).status == "ok" and not credentials_path("t").exists()
 
 
 # ---- the installer script that runs on the VM ----
@@ -475,7 +474,7 @@ SETUP = Path(pack_module.__file__).with_name("setup.sh")
 
 def test_installer_script_is_valid_bash_and_shipped_in_the_wheel():
     assert subprocess.run(["bash", "-n", str(SETUP)], capture_output=True).returncode == 0
-    assert any(fnmatch.fnmatch("packs/gpu_notebooks/setup.sh", pat) for pat in patterns())
+    assert any(fnmatch.fnmatch("kinds/setup.sh", pat) for pat in patterns())
 
 
 def test_installer_script_never_prints_a_token_or_puts_one_in_a_command_line():
@@ -498,7 +497,7 @@ def settings(ssh):
 
 def test_the_vm_gets_the_launch_name_as_host_name_and_a_shared_login(home):
     ssh, logs = FakeSsh(), []
-    env = run("launch", FakeShadeform(), name="nvidia-h100-hackathon", ssh=ssh, log=logs.append, params=launch_params(domain="example.com"))
+    env = run("create", FakeShadeform(), name="nvidia-h100-hackathon", ssh=ssh, log=logs.append, params=launch_params(domain="example.com"))
     assert env.status == "ok", env.to_dict()
     assert "LAB_HOSTNAME='nvidia-h100-hackathon'" in settings(ssh) and "LOGIN_USER='labagent'" in settings(ssh) and "LOGIN_SUDO='yes'" in settings(ssh)
     row = next(csv.DictReader(open(login_path("nvidia-h100-hackathon"), encoding="utf-8")))
@@ -513,35 +512,35 @@ def test_the_vm_gets_the_launch_name_as_host_name_and_a_shared_login(home):
 
 def test_explicit_host_name_login_user_and_no_sudo(home):
     ssh = FakeSsh()
-    run("launch", FakeShadeform(), ssh=ssh, params=launch_params(hostname="paris-mig-workshop", login_user="student", login_sudo=False))
+    run("create", FakeShadeform(), ssh=ssh, params=launch_params(hostname="paris-mig-workshop", login_user="student", login_sudo=False))
     assert "LAB_HOSTNAME='paris-mig-workshop'" in settings(ssh) and "LOGIN_USER='student'" in settings(ssh) and "LOGIN_SUDO='no'" in settings(ssh)
 
 
 def test_the_shared_password_survives_a_rerun(home):
     a, b = FakeSsh(), FakeSsh()
     api = FakeShadeform()
-    run("launch", api, ssh=a)
-    run("launch", api, ssh=b)
+    run("create", api, ssh=a)
+    run("create", api, ssh=b)
     assert a.password == b.password
 
 
 def test_no_login_user_still_sets_the_host_name(home):
     ssh = FakeSsh()
-    env = run("launch", FakeShadeform(), ssh=ssh, params=launch_params(login_user=""))
+    env = run("create", FakeShadeform(), ssh=ssh, params=launch_params(login_user=""))
     assert env.status == "ok" and "LOGIN_USER=''" in settings(ssh) and not login_path("t").exists()
 
 
 @pytest.mark.parametrize("bad", [{"hostname": "Bad_Name"}, {"hostname": "-x"}, {"login_user": "root"}, {"login_user": "shadeform"}, {"login_user": "A b"}])
 def test_host_name_and_user_are_validated_before_anything_is_created(home, bad):
     api = FakeShadeform()
-    assert run("launch", api, params=launch_params(**bad)).status == "failed" and api.creates() == []
+    assert run("create", api, params=launch_params(**bad)).status == "failed" and api.creates() == []
 
 
 def test_destroy_removes_the_shared_login_file_too(home):
     api = FakeShadeform()
-    run("launch", api)
+    run("create", api)
     assert login_path("t").exists()
-    run("destroy", api)
+    run("delete", api)
     assert not login_path("t").exists()
 
 
@@ -566,7 +565,7 @@ def test_a_vm_that_does_not_confirm_the_prompt_fails_the_step(home):
     def no_prompt(command, stdin=None, timeout=900):
         return (0, "HOSTNAME=x\n", "") if command.endswith("start-labs.sh access") else plain(command, stdin, timeout)
     ssh.run = no_prompt
-    env = run("launch", FakeShadeform(), ssh=ssh)
+    env = run("create", FakeShadeform(), ssh=ssh)
     assert env.status == "failed" and "did not confirm the shell prompt" in json.dumps(env.to_dict())
 
 
@@ -578,11 +577,11 @@ def test_access_script_repairs_an_account_made_by_hand():
 
 
 def test_yes_no_params_mean_the_same_from_the_command_line_and_from_a_file(home):
-    from labagent.packs.gpu_notebooks.pack import flag
+    from labagent.kinds.vm import flag
     assert [flag(v) for v in (True, "true", "True", "yes", "on", "1")] == [True] * 6
     assert [flag(v) for v in (False, "false", "False", "no", "off", "", None)] == [False] * 7
     ssh, logs = FakeSsh(), []
-    run("launch", FakeShadeform(), ssh=ssh, log=logs.append, params=launch_params(login_sudo="false"))     # the text a --param flag gives
+    run("create", FakeShadeform(), ssh=ssh, log=logs.append, params=launch_params(login_sudo="false"))     # the text a --param flag gives
     assert "LOGIN_SUDO='no'" in settings(ssh)
     assert next(csv.DictReader(open(login_path("t"), encoding="utf-8")))["sudo"] == "no" and "that is root" not in "\n".join(logs)
 
@@ -596,7 +595,7 @@ NEEDS_REBOOT = (75, "NEEDS_REBOOT=1\n", "ERROR: MIG is switched on for GPU 0 but
 def test_the_default_profile_is_auto_and_the_vm_reports_what_it_chose(home):
     ssh = FakeSsh(partition=[(0, A100_FACTS, "")])
     api = FakeShadeform()
-    env = run("launch", api, ssh=ssh)
+    env = run("create", api, ssh=ssh)
     assert env.status == "ok"
     env_file = next(stdin for cmd, stdin in ssh.calls if "labs.env" in cmd)
     assert "PROFILE='auto'" in env_file and "MODE='mig'" in env_file
@@ -607,7 +606,7 @@ def test_the_default_profile_is_auto_and_the_vm_reports_what_it_chose(home):
 def test_an_a100_that_needs_a_reboot_is_rebooted_once_and_resumes(home):
     ssh = FakeSsh(partition=[NEEDS_REBOOT, (0, A100_FACTS, "")])
     logs = []
-    env = run("launch", FakeShadeform(), ssh=ssh, log=logs.append)
+    env = run("create", FakeShadeform(), ssh=ssh, log=logs.append)
     assert env.status == "ok"
     cmds = ssh.commands()
     reboot_at = next(i for i, c in enumerate(cmds) if "systemctl reboot" in c)
@@ -620,14 +619,14 @@ def test_an_a100_that_needs_a_reboot_is_rebooted_once_and_resumes(home):
 
 def test_the_reboot_command_is_detached_so_ssh_can_return(home):
     ssh = FakeSsh(partition=[NEEDS_REBOOT, (0, A100_FACTS, "")])
-    run("launch", FakeShadeform(), ssh=ssh)
+    run("create", FakeShadeform(), ssh=ssh)
     cmd = next(c for c in ssh.commands() if "systemctl reboot" in c)
     assert cmd.startswith("sudo sh -c") and "nohup" in cmd and ">/dev/null 2>&1 &" in cmd
 
 
 def test_a_vm_that_still_wants_a_reboot_after_one_is_a_plain_failure(home):
     ssh = FakeSsh(partition=[NEEDS_REBOOT])
-    env = run("launch", FakeShadeform(), ssh=ssh)
+    env = run("create", FakeShadeform(), ssh=ssh)
     assert env.status == "failed" and "did not turn on after a reboot" in json.dumps(env.to_dict())
     assert sum("systemctl reboot" in c for c in ssh.commands()) == 1             # never a second one
 
@@ -646,13 +645,13 @@ def test_a_vm_that_never_comes_back_is_reported_not_waited_for_forever(home):
     def clock():
         now[0] += 30
         return now[0]
-    env = run("launch", FakeShadeform(), ssh=ssh, clock=clock)
+    env = run("create", FakeShadeform(), ssh=ssh, clock=clock)
     assert env.status == "failed" and "did not come back within 10 minutes" in json.dumps(env.to_dict())
 
 
 def test_a_script_failure_that_is_not_a_reboot_request_is_still_an_error(home):
     ssh = FakeSsh(partition=[(1, "", "ERROR: cannot enable MIG on GPU 0: this GPU or VM does not allow it\n")])
-    env = run("launch", FakeShadeform(), ssh=ssh)
+    env = run("create", FakeShadeform(), ssh=ssh)
     assert env.status == "failed" and "cannot enable MIG on GPU 0" in json.dumps(env.to_dict())
     assert not any("systemctl reboot" in c for c in ssh.commands())
 
@@ -671,7 +670,7 @@ def rtx_params(**kw):
 def test_mig_on_a_geforce_card_is_refused_before_anything_is_rented(home, monkeypatch):
     rtx_types(monkeypatch)
     api = FakeShadeform()
-    env = run("launch", api, params=rtx_params())
+    env = run("create", api, params=rtx_params())
     text = json.dumps(env.to_dict())
     assert env.status == "failed" and "RTX5090 has no MIG" in text and "mode=shared and labs=N" in text
     assert api.creates() == []
@@ -680,12 +679,12 @@ def test_mig_on_a_geforce_card_is_refused_before_anything_is_rented(home, monkey
 def test_shared_mode_needs_a_lab_count(home, monkeypatch):
     rtx_types(monkeypatch)
     api = FakeShadeform()
-    env = run("launch", api, params=rtx_params(mode="shared"))
+    env = run("create", api, params=rtx_params(mode="shared"))
     assert env.status == "failed" and "mode=shared needs labs=N" in json.dumps(env.to_dict()) and api.creates() == []
 
 
 def test_mode_must_be_known(home):
-    env = run("launch", FakeShadeform(), params=launch_params(mode="both"))
+    env = run("create", FakeShadeform(), params=launch_params(mode="both"))
     assert env.status == "failed" and "mode must be mig (split into slices), whole" in json.dumps(env.to_dict())
 
 
@@ -694,7 +693,7 @@ def test_shared_mode_starts_the_labs_you_ask_for_and_says_there_is_no_isolation(
     facts = "SLICES=0\nPROFILE=shared\nGPU_NAME=NVIDIA GeForce RTX 5090\nGPU_COUNT=1\n"
     ssh = FakeSsh(partition=[(0, facts, "")], gpu="1 NVIDIA GeForce RTX 5090 32607")
     logs = []
-    env = run("launch", FakeShadeform(), params=rtx_params(mode="shared", labs=4), ssh=ssh, log=logs.append)
+    env = run("create", FakeShadeform(), params=rtx_params(mode="shared", labs=4), ssh=ssh, log=logs.append)
     assert env.status == "ok", env.to_dict()
     env_file = next(stdin for cmd, stdin in ssh.calls if "labs.env" in cmd)
     assert "MODE='shared'" in env_file
@@ -710,12 +709,12 @@ def test_a_shared_lab_that_sees_two_gpus_is_caught(home, monkeypatch):
     rtx_types(monkeypatch)
     facts = "SLICES=0\nPROFILE=shared\nGPU_NAME=NVIDIA GeForce RTX 5090\nGPU_COUNT=2\n"
     ssh = FakeSsh(partition=[(0, facts, "")], gpu="2 NVIDIA GeForce RTX 5090 32607")
-    env = run("launch", FakeShadeform(), params=rtx_params(mode="shared", labs=2), ssh=ssh)
+    env = run("create", FakeShadeform(), params=rtx_params(mode="shared", labs=2), ssh=ssh)
     assert env.status == "failed" and "expected exactly one GPU" in json.dumps(env.to_dict())
 
 
 def test_a_vm_in_an_error_state_names_the_datacenter_and_other_offers(home):
-    env = run("launch", FakeShadeform(statuses=("pending", "error")))
+    env = run("create", FakeShadeform(statuses=("pending", "error")))
     text = json.dumps(env.to_dict())
     assert env.status == "failed" and "reports the VM as 'error'" in text
     assert "massedcompute in desmoines-usa-1" in text and "not yours" in text and "deleted so it stops billing" in text
@@ -730,7 +729,7 @@ def whole_facts(count=1):
 def test_whole_mode_starts_one_lab_that_sees_every_gpu_and_does_not_split(home):
     ssh = FakeSsh(partition=[(0, whole_facts(8), "")], gpu="8 NVIDIA H100 PCIe 81559")
     logs = []
-    env = run("launch", FakeShadeform(), params=launch_params(mode="whole"), ssh=ssh, log=logs.append)
+    env = run("create", FakeShadeform(), params=launch_params(mode="whole"), ssh=ssh, log=logs.append)
     assert env.status == "ok", env.to_dict()
     assert "MODE='whole'" in next(stdin for cmd, stdin in ssh.calls if "labs.env" in cmd)
     st = load_state("gpu-notebooks", "t")
@@ -742,24 +741,24 @@ def test_whole_mode_starts_one_lab_that_sees_every_gpu_and_does_not_split(home):
 
 def test_whole_mode_rejects_several_labs_and_a_lab_that_sees_too_few_gpus_is_caught(home):
     api = FakeShadeform()
-    env = run("launch", api, params=launch_params(mode="whole", labs=3))
+    env = run("create", api, params=launch_params(mode="whole", labs=3))
     assert env.status == "failed" and "mode=whole is one JupyterLab on the whole VM" in json.dumps(env.to_dict()) and api.creates() == []
     ssh = FakeSsh(partition=[(0, whole_facts(8), "")], gpu="1 NVIDIA H100 PCIe 81559")
-    env = run("launch", FakeShadeform(), name="u", params=launch_params(mode="whole"), ssh=ssh)
+    env = run("create", FakeShadeform(), name="u", params=launch_params(mode="whole"), ssh=ssh)
     assert env.status == "failed" and "expected all 8 GPU(s) of the VM" in json.dumps(env.to_dict())
 
 
 def test_whole_mode_is_allowed_on_a_gpu_without_mig_and_dry_run_names_the_steps(home, monkeypatch):
     rtx_types(monkeypatch)
     ssh = FakeSsh(partition=[(0, "SLICES=0\nPROFILE=whole\nGPU_NAME=NVIDIA GeForce RTX 5090\nGPU_COUNT=1\n", "")], gpu="1 NVIDIA GeForce RTX 5090 32607")
-    assert run("launch", FakeShadeform(), params=rtx_params(mode="whole"), ssh=ssh).status == "ok"
-    from labagent.packs.base import run_pack
-    dry = run_pack(GpuNotebooks(), "launch", "t", launch_params(mode="whole"), dry_run=True, services={})
+    assert run("create", FakeShadeform(), params=rtx_params(mode="whole"), ssh=ssh).status == "ok"
+    from labagent.engine import run_steps
+    dry = run_steps(GpuNotebooks(), "create", "t", launch_params(mode="whole"), dry_run=True, services={})
     titles = json.dumps(dry.to_dict())
     assert "no MIG: one JupyterLab gets the whole VM" in titles and "sees every GPU" in titles
 
 
 def test_the_installer_script_knows_whole_mode():
-    from labagent.packs.gpu_notebooks.pack import setup_script
+    from labagent.kinds.vm import setup_script
     s = setup_script()
     assert 'whole) echo all' in s and 'PROFILE=$MODE' in s and 'x > c' in s

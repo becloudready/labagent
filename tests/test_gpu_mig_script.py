@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from labagent.packs.gpu_notebooks import pack as gpu_pack
+from labagent.kinds import vm as gpu_pack
 
 SCRIPT = Path(gpu_pack.__file__).with_name("setup.sh")
 pytestmark = pytest.mark.skipif(not shutil.which("bash"), reason="needs bash")

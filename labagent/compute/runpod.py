@@ -3,8 +3,8 @@
 What differs from Shadeform, Lambda and Nebius, and how it is handled here:
 
 - A RunPod machine is a POD: a Docker CONTAINER on a host, not a VM. Every offer has `kind="container"`. A pod has no Docker daemon of its own and
-  cannot change GPU state (`nvidia-smi -mig 1` answers "Insufficient Permissions", seen on a real pod 2026-11-19), so the gpu-notebooks pack, which needs
-  root, Docker with the NVIDIA runtime and MIG, skips these offers. This provider is for `labagent compute ...` and for packs that can work inside a container.
+  cannot change GPU state (`nvidia-smi -mig 1` answers "Insufficient Permissions", seen on a real pod 2026-11-19), so the vm instance kind, which needs
+  root, Docker with the NVIDIA runtime and MIG, skips these offers. This provider is for `labagent offer list` and for container instances.
 - A pod is placed by GPU type, count and cloud (SECURE or COMMUNITY), optionally in named data centers. The offer's `instance_type` is RunPod's GPU id
   ("NVIDIA GeForce RTX 4090"); the familiar shapes work too: `H100` is one H100 GPU, `H100x8` is eight, `RTX4090` one RTX 4090. The `region` is a data center id
   such as `US-KS-2`. The `vendor` is `runpod-secure` or `runpod-community`, the cloud the price belongs to.
@@ -14,7 +14,7 @@ What differs from Shadeform, Lambda and Nebius, and how it is handled here:
   the whole list, so adding a key sends the keys already there plus the new one, and is never done blind.
 - A key reaches a pod through the `PUBLIC_KEY` environment variable that RunPod's official images turn into an authorized key (`startSsh`). The pod is
   reached by `ssh.direct` (a public IP and mapped port for 22/tcp), never the `ssh.proxy`, which carries only an interactive shell.
-- There is NO automatic deletion (pods have no time limit), so `hours` cannot be enforced by the cloud. `auto_delete = False` makes the pack say so.
+- There is NO automatic deletion (pods have no time limit), so `hours` cannot be enforced by the cloud. `auto_delete = False` makes labagent say so.
   A pod bills until it is terminated. Terminating deletes its container disk.
 - The pod's "tags" field is not accepted by the create call as far as the docs show, so labagent's tags travel in the environment variable LABAGENT_TAGS and
   `find` matches on it.
@@ -229,7 +229,7 @@ class RunpodProvider(Provider):
         menu = "; ".join(f"vendor={o.vendor} region={o.region} ${o.hourly_usd:.2f}/h" for o in offers[:5]) or "none available right now"
 
         def refuse(why: str) -> ComputeError:
-            return ComputeError(f"{why}. Available {spec.instance_type}: {menu}. See all: labagent compute offers --cloud runpod --type {spec.instance_type}")
+            return ComputeError(f"{why}. Available {spec.instance_type}: {menu}. See all: labagent offer list --cloud runpod --type {spec.instance_type}")
         if not spec.vendor:
             raise refuse("set vendor (runpod-secure or runpod-community); region is optional, RunPod picks a data center")
         if spec.vendor.lower() not in VENDORS.values():
@@ -271,7 +271,7 @@ class RunpodProvider(Provider):
                 raise ComputeError("ssh_public_key is not an OpenSSH public key line")
             env["PUBLIC_KEY"] = " ".join(spec.ssh_public_key.split()[:3])       # RunPod images turn this into an authorized key
         elif not any(k.id == spec.ssh_key_id for k in self.ssh_keys()):
-            raise ComputeError(f"SSH key {spec.ssh_key_id or '(none)'} is not in your RunPod account: see labagent compute ssh-keys --cloud runpod")
+            raise ComputeError(f"SSH key {spec.ssh_key_id or '(none)'} is not in your RunPod account: see labagent ssh-key list --cloud runpod")
         ports = ["22/tcp"] + [f"{int(x)}/http" for x in spec.ports]
         body: Dict[str, Any] = {"name": spec.name, "image": spec.os_image or DEFAULT_IMAGE, "gpu": {"id": best.instance_type, "count": best.num_gpus},
                                 "cloud": next(c for c, v in VENDORS.items() if v == best.vendor), "env": env, "startSsh": True, "disk": DISK_GB}

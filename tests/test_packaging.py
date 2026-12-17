@@ -27,8 +27,15 @@ def test_every_runtime_data_file_is_covered_by_package_data():
     assert not missing, f"not shipped in the wheel: {missing}"
 
 
-def test_the_dataset_registry_pin_is_shipped():
-    assert any(fnmatch.fnmatch("packs/rag/sources/datasets.json", p) for p in patterns())
+def test_the_vm_installer_is_shipped():
+    assert any(fnmatch.fnmatch("kinds/setup.sh", p) for p in patterns())
+
+
+def test_the_install_needs_no_cloud_sdk():
+    """labagent talks to every cloud over plain HTTPS: the wheel depends only on cryptography and pyyaml."""
+    text = (ROOT / "pyproject.toml").read_text()
+    deps = re.search(r"^dependencies = \[(.*?)\]", text, re.M).group(1)
+    assert sorted(re.findall(r'"([a-z0-9_-]+)', deps)) == ["cryptography", "pyyaml"]
 
 
 def test_only_the_labagent_command_is_installed():
