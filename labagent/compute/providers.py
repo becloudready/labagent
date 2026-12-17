@@ -1,4 +1,5 @@
 """Compute clouds. A provider lists what it rents (offers), the SSH keys in the account, and creates and releases one host.
+AWS, Azure and Google Cloud are driven through their own command line tools: see hyperscaler.py.
 
 To add a cloud: subclass `Provider`, implement its methods, set `id`, `title`, `capabilities` and `env_var`, and register it in
 `PROVIDERS`. Nothing that uses a provider imports a specific one. API keys are read from the environment or from
@@ -150,6 +151,8 @@ class Provider:
     container_only = False                  # rents containers only: an instance that needs a VM (Docker, MIG) never asks it
     builtin_jupyter = False                 # can it start its own JupyterLab on a machine it creates (HostSpec.jupyter_password), reachable at web_url(host, 8888)?
     key_registry = True                     # does the account keep a list of SSH keys? False: the key is installed on each host when it is created
+    auto_pick = True                        # may cloud=auto, and `offer list` with no --cloud, use it? False: only when named (AWS, Azure, Google: quota is per account)
+    region_hint: Optional[str] = None       # the launch's region, set by the instance kind before find(): a cloud whose ids need a region reads it
     warnings: List[str]
 
     @classmethod
@@ -467,8 +470,12 @@ from .lambda_cloud import LambdaProvider  # noqa: E402  (after the names it impo
 from .nebius import NebiusProvider  # noqa: E402
 from .nebius_devlab import NebiusDevlabProvider  # noqa: E402
 from .runpod import RunpodProvider  # noqa: E402
+from .aws import AwsProvider  # noqa: E402
+from .azure import AzureProvider  # noqa: E402
+from .gcp import GcpProvider  # noqa: E402
 
-PROVIDERS: Dict[str, Callable[[], Provider]] = {"shadeform": ShadeformProvider, "lambda": LambdaProvider, "nebius": NebiusProvider, "nebius-devlab": NebiusDevlabProvider, "runpod": RunpodProvider}
+PROVIDERS: Dict[str, Callable[[], Provider]] = {"shadeform": ShadeformProvider, "lambda": LambdaProvider, "nebius": NebiusProvider, "nebius-devlab": NebiusDevlabProvider, "runpod": RunpodProvider,
+                                                "aws": AwsProvider, "azure": AzureProvider, "gcp": GcpProvider}
 
 
 def make(provider_id: str) -> Provider:
@@ -497,6 +504,8 @@ def catalog() -> List[Dict[str, Any]]:
         creds = {"configured": bool(key), "source": source, "env_var": env_var or None, "file": _shown(credentials_path()), "section": cid}
         if key_file:
             creds["key_file"] = _shown(keys_dir() / key_file)
+        if getattr(what, "cli", ""):
+            creds["cli"] = what.cli                     # aws, azure, gcp: the login is the command line tool's
         out.append({"id": cid, "title": getattr(what, "title", "") or cid, "capabilities": list(getattr(what, "capabilities", ())),
                     "credentials": creds, "warnings": warnings})
     return out
