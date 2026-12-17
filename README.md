@@ -1,6 +1,6 @@
 # labagent: open-source CLI to launch GPU instances with JupyterLab on any neocloud, for workshops, hackathons and training
 
-GPU neoclouds: RunPod, Lambda, Nebius, Shadeform
+GPU neoclouds: RunPod, Lambda, Nebius, Shadeform. Hyperscalers: AWS, Azure, Google Cloud
 
 [![PyPI](https://img.shields.io/pypi/v/labagent)](https://pypi.org/project/labagent/)
 [![Python](https://img.shields.io/pypi/pyversions/labagent)](https://pypi.org/project/labagent/)
@@ -46,7 +46,7 @@ Every command belongs to the resource it acts on: `instance`, `offer`, `cloud`, 
 
 | Kind | What you get | Clouds |
 |---|---|---|
-| `vm` | A rented GPU VM; each MIG slice (or the whole VM) gets its own JupyterLab. [Guide](docs/gpu-notebooks.md) | Shadeform, Lambda, Nebius |
+| `vm` | A rented GPU VM; each MIG slice (or the whole VM) gets its own JupyterLab. [Guide](docs/gpu-notebooks.md) | Shadeform, Lambda, Nebius, AWS, Azure, Google Cloud |
 | `container` | A rented GPU pod with the cloud's own JupyterLab and URL | RunPod, Nebius Devlab |
 
 The cloud picks the kind; `--kind` is only needed to override it. Prices and SSH keys: [docs/compute.md](docs/compute.md).
@@ -71,6 +71,5 @@ labagent is free and open source. If you run cohorts and would rather not run th
 
 * Trainers and training companies: we're taking a few design partners for early 2027 cohorts, at cloud cost. Details on /labs.
 * GPU and cloud providers: want your cloud supported, or a hackathon or workshop driving developer adoption on your capacity? Open an issue or reach out through becloudready.com/labs.
-* Upcoming: free GPU fine-tuning hackathon with TorontoAI, Dec 16, 2026, 5 PM ET. Every participant gets a GPU lab launched by labagent.
 
 Apache-2.0. [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md). Use it from an AI client: [MCP server](docs/mcp.md). Maintained by [BeCloudReady](https://becloudready.com/).

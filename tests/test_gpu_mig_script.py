@@ -158,9 +158,11 @@ class Box:
         self.state_file.write_text(json.dumps(st))
 
     def run(self, sub="partition", **env):
-        e = {"PATH": f"{self.bin}:/usr/bin:/bin:/usr/sbin:/sbin", "NVSTUB_STATE": str(self.state_file), "HOME": str(self.bin)}
+        e = {"PATH": f"{self.bin}:/usr/bin:/bin:/usr/sbin:/sbin", "NVSTUB_STATE": str(self.state_file), "HOME": str(self.bin),
+             "LABAGENT_INSTALL": "no"}                  # never let the script apt-get on the machine running the tests
+        script = env.pop("_script", str(SCRIPT))
         e.update({k: v for k, v in env.items()})
-        r = subprocess.run(["bash", str(SCRIPT), sub], env=e, cwd=self.bin, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        r = subprocess.run(["bash", script, sub], env=e, cwd=self.bin, capture_output=True, text=True, encoding="utf-8", timeout=60)
         r.facts = dict(l.split("=", 1) for l in r.stdout.splitlines() if "=" in l and l.split("=", 1)[0].isupper())
         return r
 
@@ -235,6 +237,31 @@ def test_a_missing_nvidia_runtime_is_registered_and_docker_restarted(box):
 def test_no_nvidia_runtime_and_no_toolkit_is_a_plain_error(box):
     r = box("H100-80", nvidia_runtime=False, ctk=False).run()
     assert r.returncode != 0 and "no 'nvidia' runtime" in r.stderr and "nvidia-ctk" in r.stderr
+
+
+def test_a_missing_toolkit_is_installed_from_nvidias_apt_repository(box, tmp_path):
+    """apt-get, curl and gpg are stubs: the script asks for NVIDIA's key and list, then installs nvidia-container-toolkit, which brings nvidia-ctk."""
+    b = box("H100-80", nvidia_runtime=False, ctk=False)
+    (b.bin / "curl").write_text('#!/bin/sh\necho "$*" >> "$(dirname "$0")/curl.log"\necho "deb https://nvidia.github.io/libnvidia-container/stable/deb/\\$(ARCH) /"\n')
+    (b.bin / "gpg").write_text("#!/bin/sh\ncat >/dev/null\n")
+    ctk = (b.bin / "nvidia-ctk.later")
+    ctk.write_text(NVIDIA_CTK)
+    (b.bin / "apt-get").write_text('#!/bin/sh\necho "$*" >> "$(dirname "$0")/apt.log"\n'
+                                   'case "$*" in *nvidia-container-toolkit*) cp "$(dirname "$0")/nvidia-ctk.later" "$(dirname "$0")/nvidia-ctk"; '
+                                   'chmod +x "$(dirname "$0")/nvidia-ctk";; esac\n')
+    (b.bin / "cloud-init").write_text("#!/bin/sh\nexit 0\n")            # the test machine's own cloud-init must not be asked to wait
+    for f in ("curl", "gpg", "apt-get", "cloud-init"):
+        (b.bin / f).chmod(0o755)
+    keyring, sources = tmp_path / "ring.gpg", tmp_path / "nvidia.list"
+    script = SCRIPT.read_text().replace("/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg", str(keyring)) \
+                               .replace("/etc/apt/sources.list.d/nvidia-container-toolkit.list", str(sources))
+    patched = tmp_path / "setup.sh"
+    patched.write_text(script)
+    r = b.run(LABAGENT_INSTALL="yes", _script=str(patched))
+    assert r.returncode == 0, r.stderr
+    assert "install -y -qq nvidia-container-toolkit" in (b.bin / "apt.log").read_text()
+    assert "nvidia.github.io/libnvidia-container/gpgkey" in (b.bin / "curl.log").read_text()
+    assert f"[signed-by={keyring}]" in sources.read_text() and r.facts["NVIDIA_RUNTIME"] == "added"
 
 
 # ---- A100: MIG turns on only after a reset or a reboot ------------------------------------------------------------------

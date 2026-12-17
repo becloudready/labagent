@@ -28,8 +28,40 @@ have_image() { docker image inspect "$1" >/dev/null 2>&1 || docker pull -q "$1" 
 # The labs run with `docker run --runtime=nvidia`, so Docker needs a runtime of exactly that name. Some images (Lambda Stack)
 # ship the NVIDIA Container Toolkit, so `--gpus` works, but never register the runtime: register it once and restart Docker.
 has_nvidia_runtime() { docker info --format '{{range $k, $v := .Runtimes}}{{$k}} {{end}}' 2>/dev/null | tr ' ' '\n' | grep -qx nvidia; }
+# Some GPU images have the driver but not Docker, or not the NVIDIA Container Toolkit (the AWS and Google Deep Learning images do not promise
+# Docker; Azure's HPC image does not promise the toolkit). Install what is missing, from Ubuntu's archive and NVIDIA's own apt repository
+# (https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html). Only on apt systems; elsewhere, stop and say so.
+apt_ready() {
+  [ "${LABAGENT_INSTALL:-yes}" = "yes" ] || die "$1 is missing on this VM (and LABAGENT_INSTALL=no, so it is not installed)"
+  command -v apt-get >/dev/null || die "$1 is missing on this VM, and it has no apt-get to install it with"
+  if command -v cloud-init >/dev/null; then cloud-init status --wait >/dev/null 2>&1 || true; fi     # first boot may still be using apt
+  DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 update -qq >/dev/null || die "apt-get update failed while installing $1"
+}
+apt_install() { DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y -qq "$@" >/dev/null; }
+ensure_docker() {
+  command -v docker >/dev/null && return 0
+  echo "Docker is not installed: installing docker.io" >&2
+  apt_ready "docker"
+  apt_install docker.io || die "docker is not installed on this VM, and apt-get could not install docker.io"
+  systemctl enable --now docker >/dev/null 2>&1 || true
+  command -v docker >/dev/null || die "docker is still not installed on this VM"
+}
+ensure_toolkit() {
+  command -v nvidia-ctk >/dev/null && return 0
+  echo "The NVIDIA Container Toolkit is not installed: installing it from NVIDIA's apt repository" >&2
+  apt_ready "Docker has no 'nvidia' runtime: the NVIDIA Container Toolkit (nvidia-ctk)"
+  local ring=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+  curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | gpg --batch --yes --dearmor -o "$ring" ||
+    die "cannot fetch NVIDIA's apt key for the Container Toolkit"
+  curl -fsSL https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list |
+    sed "s#deb https://#deb [signed-by=$ring] https://#g" > /etc/apt/sources.list.d/nvidia-container-toolkit.list ||
+    die "cannot fetch NVIDIA's apt source list for the Container Toolkit"
+  DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 update -qq >/dev/null || die "apt-get update failed after adding NVIDIA's repository"
+  apt_install nvidia-container-toolkit || die "apt-get could not install nvidia-container-toolkit"
+}
 nvidia_runtime() {
   has_nvidia_runtime && return 0
+  ensure_toolkit
   command -v nvidia-ctk >/dev/null ||
     die "Docker has no 'nvidia' runtime and the NVIDIA Container Toolkit (nvidia-ctk) is not installed on this VM"
   nvidia-ctk runtime configure --runtime=docker >/dev/null 2>&1 || die "nvidia-ctk could not add the 'nvidia' runtime to Docker"
@@ -76,7 +108,7 @@ resolve_profile() {
 
 partition() {
   wait_gpu
-  command -v docker >/dev/null || die "docker is not installed on this VM"
+  ensure_docker
   nvidia_runtime
   local g _ have wrong pending
   if [ "$MODE" = "shared" ] || [ "$MODE" = "whole" ]; then
