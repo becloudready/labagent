@@ -1,4 +1,4 @@
-// labagent packs --json | npx tsx scripts/labs-sql.ts > .data/labs.sql
+// labagent instance kinds --json | npx tsx scripts/labs-sql.ts > .data/labs.sql
 import { readFileSync } from 'fs';
 import { parseCatalog, toSqlScript } from '../lib/labs-sync';
 

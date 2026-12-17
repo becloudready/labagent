@@ -11,7 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "labs:sql": "mkdir -p .data && labagent packs --json | tsx scripts/labs-sql.ts > .data/labs.sql",
+    "labs:sql": "mkdir -p .data && labagent instance kinds --json | tsx scripts/labs-sql.ts > .data/labs.sql",
     "seed:sql": "mkdir -p .data && tsx scripts/demo-seed-sql.ts > .data/seed.sql",
     "db:apply": "tsx scripts/apply-sql.ts",
     "seed:people": "mkdir -p .data && tsx scripts/demo-people-sql.ts > .data/people.sql && tsx scripts/apply-sql.ts .data/people.sql",

@@ -14,8 +14,8 @@ from labagent.compute import nebius, providers
 from labagent.compute.errors import ComputeError
 from labagent.compute.nebius import Auth, NebiusProvider, family_of, nebius_area, sign_jwt
 from labagent.compute.providers import ApiError, HostSpec, OfferQuery, catalog
-from labagent.packs.base import load_state, state_path
-from labagent.packs.gpu_notebooks.pack import GpuNotebooks, host_name, host_tag
+from labagent.engine import load_state, state_path
+from labagent.kinds.vm import GpuNotebooks, host_name, host_tag
 from tests.test_gpu_notebooks import FP1, FakeSsh, PUB1, home, run  # noqa: F401  (home is a fixture)
 from tests.test_gpu_ssh_keys import ticks
 
@@ -487,21 +487,21 @@ def test_the_cloud_list_shows_nebius_and_counts_a_service_account_or_the_cli_as_
 
 def test_a_launch_on_nebius_installs_the_key_at_creation_logs_in_as_ubuntu_and_says_the_vm_is_not_deleted_for_you(home):
     api, ssh, lines = FakeNebius(), FakeSsh(), []
-    env = nrun("launch", api, ssh=ssh, log=lines.append)
+    env = nrun("create", api, ssh=ssh, log=lines.append)
     assert env.status == "ok", env.to_dict()
     out = env.summary["outputs"]
     assert (out["cloud"], out["host_id"], out["ip"], out["ssh_user"], out["hourly_cents"], out["auto_delete"]) == ("nebius", "computeinstance-1", "203.0.113.9", "ubuntu", 450, False)
     assert (out["ssh_key_id"], out["ssh_key_name"], out["ssh_key_fingerprint"], out["ssh_key_verified"]) == ("", "installed at creation", FP1, True)
     assert ssh.args[:3] == ("203.0.113.9", "ubuntu", 22)
     text = "\n".join(lines)
-    assert "NOT deleted by nebius" in text and "bills until you run `labagent destroy gpu-notebooks --name t`" in text
+    assert "NOT deleted by nebius" in text and "bills until you run `labagent instance delete t`" in text
     assert json.dumps(" ".join(PUB1.split()[:3])) in api.creates()[0][2]["spec"]["cloudInitUserData"] and api.deleted() == []
     assert load_state("gpu-notebooks", "t")["ssh_public_key"] == PUB1                                  # a public key is not a secret, and a rerun asks for the same one
 
 
 def test_an_ssh_key_id_is_ignored_on_nebius_with_a_warning(home):
     lines = []
-    env = nrun("launch", FakeNebius(), params=pack_params(ssh_key_file="/keys/mine", ssh_key_id="k1"), log=lines.append)
+    env = nrun("create", FakeNebius(), params=pack_params(ssh_key_file="/keys/mine", ssh_key_id="k1"), log=lines.append)
     assert env.status == "ok", env.to_dict()
     assert any("ssh_key_id is ignored on nebius" in l for l in lines)
 
@@ -509,23 +509,23 @@ def test_an_ssh_key_id_is_ignored_on_nebius_with_a_warning(home):
 def test_without_a_key_file_nothing_is_created_and_the_message_says_how_to_make_one(home, monkeypatch):
     monkeypatch.delenv("LABAGENT_SSH_KEY_FILE", raising=False)
     api = FakeNebius()
-    env = nrun("launch", api, params=pack_params())
+    env = nrun("create", api, params=pack_params())
     assert env.status == "failed" and "no SSH key to log in with" in env.error and "installs its public half on the VM" in env.error
     assert api.creates() == []
 
 
 def test_location_picks_the_project_region_on_nebius_and_a_wrong_area_finds_nothing(home):
     api = FakeNebius()
-    env = nrun("launch", api, params={"cloud": "nebius", "instance_type": "H100", "location": "europe", "ssh_key_file": "/keys/mine"})
+    env = nrun("create", api, params={"cloud": "nebius", "instance_type": "H100", "location": "europe", "ssh_key_file": "/keys/mine"})
     assert env.status == "ok", env.to_dict()
     assert env.summary["outputs"]["region"] == "eu-north1" and load_state("gpu-notebooks", "t")["vendor"] == "nebius"
-    elsewhere = nrun("launch", FakeNebius(), name="u", params={"cloud": "nebius", "instance_type": "H100", "location": "north-america", "ssh_key_file": "/keys/mine"})
+    elsewhere = nrun("create", FakeNebius(), name="u", params={"cloud": "nebius", "instance_type": "H100", "location": "north-america", "ssh_key_file": "/keys/mine"})
     assert elsewhere.status == "failed" and "no H100 is available in North America" in elsewhere.error
 
 
 def test_a_launch_that_fails_deletes_the_nebius_vm_since_nebius_will_not(home):
     api = FakeNebius()
-    env = nrun("launch", api, ssh=FakeSsh(down_for=10 ** 6), clock=ticks())
+    env = nrun("create", api, ssh=FakeSsh(down_for=10 ** 6), clock=ticks())
     assert env.status == "failed" and "cannot log in to the VM over ssh" in env.error
     assert api.deleted() == ["computeinstance-1"] and env.summary["cleanup"] == {"action": "deleted", "host_id": "computeinstance-1"}
     assert not state_path("gpu-notebooks", "t").exists()
@@ -534,23 +534,23 @@ def test_a_launch_that_fails_deletes_the_nebius_vm_since_nebius_will_not(home):
 def test_a_create_that_nebius_fails_at_once_creates_nothing_and_says_why(home):
     api = FakeNebius()
     api.operation = {"finishedAt": "2026-11-14T00:00:00Z", "status": {"code": 8, "message": "no capacity for gpu-h100-sxm"}}
-    env = nrun("launch", api)
+    env = nrun("create", api)
     assert env.status == "failed" and "no capacity for gpu-h100-sxm" in env.error
 
 
 def test_a_rerun_after_success_creates_nothing_more_and_destroy_deletes_only_this_one(home):
     api = FakeNebius()
-    assert nrun("launch", api).status == "ok"
-    again = nrun("launch", api)
+    assert nrun("create", api).status == "ok"
+    again = nrun("create", api)
     assert again.status == "ok" and len(api.creates()) == 1
-    assert nrun("destroy", api).status == "ok"
+    assert nrun("delete", api).status == "ok"
     assert api.deleted() == ["computeinstance-1"] and not state_path("gpu-notebooks", "t").exists()
 
 
 def test_destroy_after_a_lost_state_file_finds_the_vm_by_name_and_tag(home):
     api = FakeNebius(states=("RUNNING",))
     prov(api).create(spec(name=host_name("t")))
-    assert nrun("destroy", api).status == "ok"
+    assert nrun("delete", api).status == "ok"
     assert api.deleted() == ["computeinstance-1"]
 
 
@@ -568,7 +568,7 @@ def test_the_token_never_reaches_state_envelope_logs_or_errors(home, monkeypatch
         return call
     monkeypatch.setattr(nebius, "make_http", spying_http)
     ssh, lines = FakeSsh(), []
-    env = run("launch", None, name="t", params=pack_params(ssh_key_file="/keys/mine"), log=lines.append, ssh=ssh, provider=providers.make, public_half=lambda p: PUB1)
+    env = run("create", None, name="t", params=pack_params(ssh_key_file="/keys/mine"), log=lines.append, ssh=ssh, provider=providers.make, public_half=lambda p: PUB1)
     assert env.status == "ok", env.to_dict()
     assert seen and set(seen) == {secret}
     blob = json.dumps(env.to_dict()) + json.dumps(load_state("gpu-notebooks", "t")) + "".join(ssh.commands()) + "".join(lines)

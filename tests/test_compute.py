@@ -30,7 +30,7 @@ def home(tmp_path, monkeypatch):
 
 
 def _cloud(capsys, cloud_id):
-    assert cli.main(["compute", "clouds", "--json"]) == 0
+    assert cli.main(["cloud", "list", "--json"]) == 0
     raw = capsys.readouterr().out
     return next(c for c in json.loads(raw)["clouds"] if c["id"] == cloud_id), raw
 
@@ -39,7 +39,7 @@ def _cloud(capsys, cloud_id):
 
 def test_clouds_json_says_what_each_cloud_can_do_and_never_shows_a_key(home, monkeypatch, capsys):
     monkeypatch.setenv("SHADEFORM_API_KEY", "sk-secret-value-123")
-    assert cli.main(["compute", "clouds", "--json"]) == 0
+    assert cli.main(["cloud", "list", "--json"]) == 0
     raw = capsys.readouterr().out
     doc = json.loads(raw)
     assert (doc["schema"], doc["status"]) == ("compute.clouds/1", "ok")
@@ -58,7 +58,7 @@ def test_clouds_knows_where_the_key_comes_from_and_when_it_is_missing(home, monk
 
 
 def test_clouds_table_names_the_fix_when_a_key_is_missing(home, capsys):
-    assert cli.main(["compute", "clouds"]) == 0
+    assert cli.main(["cloud", "list"]) == 0
     out = capsys.readouterr().out
     assert "Shadeform" in out and "offers, ssh-keys, launch" in out and "missing: set SHADEFORM_API_KEY or [shadeform] in" in out
 
@@ -66,39 +66,39 @@ def test_clouds_table_names_the_fix_when_a_key_is_missing(home, capsys):
 # ---- the table says whose answer it is ----
 
 def test_every_table_opens_with_the_cloud_the_kind_of_answer_and_the_time(api, capsys):
-    cli.main(["compute", "offers", "--cloud", "shadeform", "--gpu", "H100"])
+    cli.main(["offer", "list", "--cloud", "shadeform", "--gpu", "H100"])
     first = capsys.readouterr().out.splitlines()[0].replace("\u00b7", "-")
     assert first.startswith("Shadeform - GPU offers - on-demand, available now, 2 offers, cheapest first - fetched ") and first.endswith("Z")
-    cli.main(["compute", "offers", "--cloud", "shadeform", "--all", "--limit", "1"])
+    cli.main(["offer", "list", "--cloud", "shadeform", "--all", "--limit", "1"])
     assert "including sold out, 1 of 6 offers, cheapest first" in capsys.readouterr().out.splitlines()[0]
-    cli.main(["compute", "ssh-keys", "--cloud", "shadeform"])
+    cli.main(["ssh-key", "list", "--cloud", "shadeform"])
     assert capsys.readouterr().out.splitlines()[0].replace("\u00b7", "-").startswith("Shadeform - SSH keys - 2 in this account - fetched ")
 
 
 def test_an_empty_answer_still_says_whose_it_is(api, capsys):
-    cli.main(["compute", "offers", "--cloud", "shadeform", "--gpu", "H100", "--gpus", "8"])
+    cli.main(["offer", "list", "--cloud", "shadeform", "--gpu", "H100", "--gpus", "8"])
     out = capsys.readouterr().out.splitlines()
     assert out[0].replace("\u00b7", "-").startswith("Shadeform - GPU offers") and "0 offers" in out[0] and "cheapest" not in out[0] and out[1].startswith("No offers match")
 
 
 def test_the_next_step_hint_names_the_cloud(api, capsys):
-    cli.main(["compute", "offers", "--cloud", "shadeform", "--gpu", "H100"])
-    assert "labagent compute ssh-keys --cloud shadeform" in capsys.readouterr().out
+    cli.main(["offer", "list", "--cloud", "shadeform", "--gpu", "H100"])
+    assert "labagent ssh-key list --cloud shadeform" in capsys.readouterr().out
 
 
 # ---- JSON documents ----
 
 def test_ssh_keys_json_has_the_same_envelope_as_offers(api, capsys):
-    assert cli.main(["compute", "ssh-keys", "--cloud", "shadeform", "--json"]) == 0
+    assert cli.main(["ssh-key", "list", "--cloud", "shadeform", "--json"]) == 0
     doc = json.loads(capsys.readouterr().out)
     assert set(doc) == {"schema", "status", "cloud", "cloud_title", "fetched_at", "count", "warnings", "ssh_keys"}
     assert (doc["schema"], doc["status"], doc["count"]) == ("compute.ssh-keys/1", "ok", 2)
 
 
 @pytest.mark.parametrize("argv,schema,message", [
-    (["compute", "offers", "--cloud", "nowhere", "--json"], "compute.offers/1", "unknown cloud 'nowhere'"),
-    (["compute", "offers", "--cloud", "shadeform", "--limit", "0", "--json"], "compute.offers/1", "--limit must be 1 or more"),
-    (["compute", "ssh-keys", "--json"], "compute.ssh-keys/1", "--cloud is required"),
+    (["offer", "list", "--cloud", "nowhere", "--json"], "compute.offers/1", "unknown cloud 'nowhere'"),
+    (["offer", "list", "--cloud", "shadeform", "--limit", "0", "--json"], "compute.offers/1", "--limit must be 1 or more"),
+    (["ssh-key", "list", "--json"], "compute.ssh-keys/1", "--cloud is required"),
 ])
 def test_a_failure_with_json_is_a_json_document_and_nothing_else(api, capsys, argv, schema, message):
     assert cli.main(argv) == 2
@@ -112,19 +112,19 @@ def test_a_rejected_key_with_json_is_a_failure_document(monkeypatch, capsys):
     def refuse(method, path, body=None):
         raise ApiError(401, "no")
     monkeypatch.setitem(providers.PROVIDERS, "shadeform", lambda: ShadeformProvider(http=refuse))
-    assert cli.main(["compute", "offers", "--cloud", "shadeform", "--json"]) == 2
+    assert cli.main(["offer", "list", "--cloud", "shadeform", "--json"]) == 2
     doc = json.loads(capsys.readouterr().out)
     assert doc["status"] == "failed" and "rejected the API key" in doc["error"]
 
 
 def test_a_bad_flag_is_refused_before_any_call_to_the_cloud(api, capsys):
-    assert cli.main(["compute", "offers", "--cloud", "shadeform", "--gpus", "0"]) == 2
+    assert cli.main(["offer", "list", "--cloud", "shadeform", "--gpus", "0"]) == 2
     assert api.calls == []
 
 
-def test_the_old_top_level_commands_are_gone(capsys):
-    """offers and ssh-keys were never released. Typing them now goes to the plain-English front end, not to a half-working command."""
-    assert "offers" not in cli.KNOWN and "ssh-keys" not in cli.KNOWN
+def test_the_old_compute_command_names_its_replacements(capsys):
+    assert cli.main(["compute", "offers"]) == 2
+    assert "labagent offer list" in capsys.readouterr().err
 
 
 # ---- the library ----
@@ -135,12 +135,12 @@ def test_the_library_answers_without_any_printing(api, capsys):
     assert [c["id"] for c in compute.catalog()] == ["lambda", "nebius", "nebius-devlab", "runpod", "shadeform"]
 
 
-def test_a_compute_error_is_a_pack_error_so_packs_show_it_unchanged():
-    from labagent.packs.base import PackError
-    assert issubclass(compute.ComputeError, PackError)
+def test_a_compute_error_is_a_step_error_so_kinds_show_it_unchanged():
+    from labagent.engine import StepError
+    assert issubclass(compute.ComputeError, StepError)
 
 
-def test_the_compute_layer_does_not_import_a_pack():
-    code = "import sys, labagent.compute, labagent.compute.cli; print(sorted(m for m in sys.modules if m.startswith('labagent.packs.') and m != 'labagent.packs.base'))"
+def test_the_compute_layer_does_not_import_an_instance_kind():
+    code = "import sys, labagent.compute, labagent.compute.cli; print(sorted(m for m in sys.modules if m.startswith('labagent.kinds')))"
     out = subprocess.run([sys.executable, "-I", "-c", code], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
     assert out == "[]", out

@@ -147,7 +147,7 @@ class Provider:
     auto_delete = True                      # does the cloud delete a host by itself after `hours`? False: only labagent can, so say so
     ssh_optional = False                    # has_ssh False but a key is installed when one is available (a Nebius Devlab)
     has_ssh = True                          # can you log in to what it rents? False: a container with only a web address (a Nebius Devlab)
-    container_only = False                  # rents containers only: a pack that needs a VM (Docker, MIG) never asks it
+    container_only = False                  # rents containers only: an instance that needs a VM (Docker, MIG) never asks it
     builtin_jupyter = False                 # can it start its own JupyterLab on a machine it creates (HostSpec.jupyter_password), reachable at web_url(host, 8888)?
     key_registry = True                     # does the account keep a list of SSH keys? False: the key is installed on each host when it is created
     warnings: List[str]
@@ -402,7 +402,7 @@ class ShadeformProvider(Provider):
         except ApiError as e:
             raise self._fail(e, "add the SSH key")
         if not data.get("id"):
-            raise ComputeError("Shadeform accepted the SSH key but returned no id: run `labagent compute ssh-keys --cloud shadeform` to find it")
+            raise ComputeError("Shadeform accepted the SSH key but returned no id: run `labagent ssh-key list --cloud shadeform` to find it")
         return SshKey(id=str(data["id"]), name=name, fingerprint=want), True
 
     def validate(self, spec: HostSpec) -> Dict[str, Any]:
@@ -412,7 +412,7 @@ class ShadeformProvider(Provider):
         menu = "; ".join(f"vendor={o.vendor} region={o.region} ${o.hourly_usd:.2f}/h" for o in offers[:5]) or "none available right now"
 
         def refuse(why: str) -> ComputeError:
-            return ComputeError(f"{why}. Available {spec.instance_type}: {menu}. See all: labagent compute offers --cloud {self.id} --type {spec.instance_type}")
+            return ComputeError(f"{why}. Available {spec.instance_type}: {menu}. See all: labagent offer list --cloud {self.id} --type {spec.instance_type}")
         if not spec.vendor or not spec.region:
             raise refuse("set vendor and region")
         match = [o for o in offers if o.vendor.lower() == spec.vendor.lower() and o.region == spec.region]

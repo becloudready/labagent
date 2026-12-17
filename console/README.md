@@ -51,7 +51,7 @@ else can launch. Azure labs need the `az` CLI, which the image does not include.
 ```bash
 cp .env.example .env.local     # JWT_SECRET (32+ chars), DEV_LOGIN_EMAIL (turns on the two test accounts at /login)
 npm install
-PATH=../.venv/bin:$PATH npm run seed:labs     # the lab list from `labagent packs --json`, into .data/console.sqlite
+PATH=../.venv/bin:$PATH npm run seed:labs     # the lab list from `labagent instance kinds --json`, into .data/console.sqlite
 npm run seed:users             # two test accounts: superadmin@labagent.test and student@labagent.test (student is in a "Demo cohort")
 npm run seed:demo              # optional: fictional, finished history so the Overview has something to show
 npm run dev                    # http://localhost:3000/login, use the dev sign-in buttons
@@ -66,7 +66,7 @@ npm test
 Schema: `migrations/*.sql`, applied in order at every start (idempotent). Tables: `users`, `labs`, `cohorts`, `enrollments`, `instances`, `credentials`,
 `jobs`, `events`, plus people, departments and GPU slots. Types: `lib/types.ts`. Money is integer cents; timestamps are ISO 8601 UTC.
 
-- Labs are never edited by hand: at start the console runs `labagent packs --json` and upserts the result. Labs that leave the catalog are marked
+- Labs are never edited by hand: at start the console runs `labagent instance kinds --json` and upserts the result (a lab's slug is the kind's `store`, e.g. `gpu-notebooks`). Labs that leave the catalog are marked
   `retired`, not deleted.
 - `credentials` holds ciphertext only. `jobs.result` is stored with secrets removed.
 - A unique index on `jobs.dedupe_key` (open jobs only) makes queueing idempotent, which the sweep and shutdown rely on.
@@ -77,7 +77,7 @@ Schema: `migrations/*.sql`, applied in order at every start (idempotent). Tables
 ```
 console API ──creates job (queued) ──▶ submitted ──▶ worker (same process, one job at a time)
                                                        │ writes job.json (0600, in a 0700 directory)
-                                                       │ runs: labagent run --job job.json --output result.json
+                                                       │ runs: labagent instance create --job job.json --output result.json (or delete)
 console applies the result ◀───────────────────────────┘ envelope + log (scrubbed), job files removed
 ```
 
@@ -196,7 +196,7 @@ Jobs run one at a time and a GPU launch takes 10 to 20 minutes, so other lab job
 
 ```bash
 npm test            # unit and service tests (vitest, in-memory SQLite)
-npm run test:e2e    # Playwright against `next dev` with a fake labagent (tests/e2e/fake-labagent.mjs, same contract as `labagent run`, no cloud)
+npm run test:e2e    # Playwright against `next dev` with a fake labagent (tests/e2e/fake-labagent.mjs, same contract as `labagent instance create|delete --job`, no cloud)
 ```
 
 CI (`.github/workflows/console.yml`): lint, types, build, tests, `npm audit` on what ships, and an image build that is started and checked

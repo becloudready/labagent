@@ -8,9 +8,9 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from labagent.compute import providers
 from labagent.compute.providers import OfferQuery, ShadeformProvider, area_of, best_os
-from labagent.packs.base import load_state, run_pack
-from labagent.packs.gpu_notebooks.pack import GpuNotebooks, credentials_path
-from labagent.run import run_pack_job
+from labagent.engine import load_state, run_steps
+from labagent.kinds.vm import GpuNotebooks, credentials_path
+from labagent.jobs import run_job
 from tests.test_gpu_notebooks import FakeShadeform, FakeSsh, home, svc  # noqa: F401  (home is a fixture)
 
 
@@ -43,7 +43,7 @@ def params(**kw):
 
 
 def launch(api, name="t", given=None, **extra):
-    return run_pack(GpuNotebooks(), "launch", name, given if given is not None else params(), services=svc(api, **extra))
+    return run_steps(GpuNotebooks(), "create", name, given if given is not None else params(), services=svc(api, **extra))
 
 
 # ---- areas ----
@@ -97,7 +97,7 @@ def test_nothing_available_in_the_area_is_a_plain_message_and_creates_nothing(ho
     api = Api()
     env = launch(api, given=params(instance_type="RTX5090", mode="shared", labs=2, location="north-america"))
     assert env.status == "failed" and api.creates() == []
-    assert "no RTX5090 is available in North America right now" in env.error and "labagent compute offers --cloud shadeform --type RTX5090" in env.error
+    assert "no RTX5090 is available in North America right now" in env.error and "labagent offer list --cloud shadeform --type RTX5090" in env.error
 
 
 def test_a_rerun_uses_the_same_machine_and_creates_nothing_twice(home):
@@ -138,7 +138,7 @@ def test_max_price_ignores_dearer_offers_and_says_so_when_none_is_left(home):
 
 def test_show_passwords_no_keeps_every_token_and_the_shell_password_out_of_the_report(home):
     lines = []
-    env = run_pack(GpuNotebooks(), "launch", "t", params(labs=2, show_passwords="no", login_user="labagent"), services=svc(Api()), log=lines.append)
+    env = run_steps(GpuNotebooks(), "create", "t", params(labs=2, show_passwords="no", login_user="labagent"), services=svc(Api()), log=lines.append)
     assert env.status == "ok", env.error
     tokens = [r["token"] for r in csv.DictReader(credentials_path("t").open())]
     shown = "\n".join(lines)
@@ -149,7 +149,7 @@ def test_show_passwords_no_keeps_every_token_and_the_shell_password_out_of_the_r
 
 def test_the_default_still_prints_the_links_with_their_tokens(home):
     lines = []
-    run_pack(GpuNotebooks(), "launch", "t", params(labs=1), services=svc(Api()), log=lines.append)
+    run_steps(GpuNotebooks(), "create", "t", params(labs=1), services=svc(Api()), log=lines.append)
     assert "?token=" in "\n".join(lines)
     assert launch(Api(), name="x", given=params(show_passwords="maybe")).status == "failed"
 
@@ -160,7 +160,7 @@ def test_a_job_with_a_public_key_gets_every_lab_token_sealed_and_the_cli_gets_no
     priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     pem = priv.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
     api = Api()
-    env = run_pack(GpuNotebooks(), "launch", "t", params(labs=3), services=svc(api), pubkey_pem=pem)
+    env = run_steps(GpuNotebooks(), "create", "t", params(labs=3), services=svc(api), pubkey_pem=pem)
     assert env.status == "ok", env.error
     assert [s["user"] for s in env.secrets] == ["lab-01", "lab-02", "lab-03"]
     tokens = {r["lab"]: r["token"] for r in csv.DictReader(credentials_path("t").open())}
@@ -168,13 +168,13 @@ def test_a_job_with_a_public_key_gets_every_lab_token_sealed_and_the_cli_gets_no
         plain = priv.decrypt(base64.b64decode(s["ciphertext"]), padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()), algorithm=hashes.SHA256(), label=None))
         assert plain.decode() == tokens[s["user"]]
     assert all(t not in str(env.to_dict().get("summary")) for t in tokens.values())          # never in the plain part of the result
-    assert run_pack(GpuNotebooks(), "launch", "u", params(labs=3), services=svc(Api())).secrets == []         # no key, no secrets
+    assert run_steps(GpuNotebooks(), "create", "u", params(labs=3), services=svc(Api())).secrets == []         # no key, no secrets
 
 
 # ---- what a remote job may set ----
 
 def test_a_remote_job_cannot_point_labagent_at_a_key_file_on_the_runner(home):
-    job = {"run_id": "r1", "command": "launch", "pack": "gpu-notebooks", "name": "demo", "mode": "dry-run"}
-    assert run_pack_job({**job, "params": {"location": "europe", "mig_profile": "1g.10gb", "ssh_key_id": "key-1"}}).status == "ok"
-    refused = run_pack_job({**job, "params": {"ssh_key_file": "/etc/passwd"}})
+    job = {"run_id": "r1", "kind": "vm", "name": "demo", "mode": "dry-run"}
+    assert run_job("create", {**job, "params": {"location": "europe", "mig_profile": "1g.10gb", "ssh_key_id": "key-1"}}).status == "ok"
+    refused = run_job("create", {**job, "params": {"ssh_key_file": "/etc/passwd"}})
     assert refused.status == "failed" and "ssh_key_file" in refused.error

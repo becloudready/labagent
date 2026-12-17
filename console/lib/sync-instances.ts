@@ -7,7 +7,7 @@ import { nowIso } from '@/lib/utils';
 export const SYNC_PACKS = ['gpu-notebooks', 'gpu-notebooks-container'];
 export const SYNC_PREFIX = 'sync-';
 
-/** `cohort` is the cohort name from a launch file (`cohort: "Fall workshop"`) or `labagent launch --cohort`. `class` is the older spelling of the same thing. */
+/** `cohort` is the cohort name from a launch file (`cohort: "Fall workshop"`) or `labagent instance create --cohort`. `class` is the older spelling of the same thing. */
 export interface LocalEntry { name: string; pack: string; params?: Record<string, unknown>; created_at?: string; ttl_minutes?: number | null; cohort?: string | null; class?: string | null }
 export type PackState = Record<string, unknown>;
 export interface LabLink { lab: string; url: string; token?: string }

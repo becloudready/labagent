@@ -1,12 +1,13 @@
-"""Local record of what `labagent launch` started, so `labagent destroy NAME` and `labagent status` need no memory from you.
+"""Local record of what `labagent instance create` started, so `instance delete NAME` and `instance list` need no memory from you.
 
 `~/.labagent/instances.json` (or `$LABAGENT_HOME/instances.json`), mode 0600, keyed by the instance name:
 
-    {"demo2": {"name": "demo2", "pack": "gpu-notebooks-container", "params": {"cloud": "runpod", "gpu": "H100", "ttl": "2h"},
+    {"demo2": {"name": "demo2", "kind": "container", "pack": "gpu-notebooks-container", "params": {"cloud": "runpod", "gpu": "H100", "ttl": "2h"},
                "created_at": "2026-11-21T10:00:00+00:00", "ttl_minutes": 120}}
 
-It is a convenience copy. The pack's own state under `packs/` and the cloud account stay the source of truth: deleting this file
-loses only the shortcut, never a machine. Names are the key, so launching a second pack under a name replaces the first entry.
+`pack` is the kind's storage name (`Kind.store`), written for readers of earlier releases' format; an entry written by an earlier release has
+only `pack`, and `kind_of` turns it into the kind. It is a convenience copy. The instance's own state under `packs/` and the cloud account stay
+the source of truth: deleting this file loses only the shortcut, never a machine.
 """
 from __future__ import annotations
 
@@ -71,16 +72,28 @@ def get(name: str) -> Optional[Dict[str, Any]]:
     return load().get(name)
 
 
-def record(name: str, pack: str, params: Dict[str, Any], ttl_minutes: Optional[int] = None, now: Optional[datetime] = None, class_name: Optional[str] = None) -> Dict[str, Any]:
-    """Save or update the entry for `name`. A rerun keeps the original created_at: the machine is the same one, and its class unless a new one is given."""
+def kind_of(entry: Dict[str, Any]) -> Optional[str]:
+    """The kind id of an entry, also for one written by an earlier release (which has only `pack`)."""
+    if entry.get("kind"):
+        return entry["kind"]
+    from .kinds import by_store
+    k = by_store(str(entry.get("pack") or ""))
+    return k.id if k else None
+
+
+def record(name: str, kind: str, store: str, params: Dict[str, Any], ttl_minutes: Optional[int] = None, now: Optional[datetime] = None,
+           cohort: Optional[str] = None) -> Dict[str, Any]:
+    """Save or update the entry for `name`. A rerun keeps the original created_at: the machine is the same one, and its cohort unless a new one is given."""
     data = load()
     old = data.get(name) or {}
-    created = old.get("created_at") if old.get("pack") == pack else None
-    entry = {"name": name, "pack": pack, "params": {k: v for k, v in params.items()},
-             "created_at": created or (now or datetime.now(timezone.utc)).replace(microsecond=0).isoformat(), "ttl_minutes": ttl_minutes}
-    kept = class_name or (old.get("class") if old.get("pack") == pack else None)
+    same = old.get("pack") == store
+    entry = {"name": name, "kind": kind, "pack": store, "params": {k: v for k, v in params.items()},
+             "created_at": (old.get("created_at") if same else None) or (now or datetime.now(timezone.utc)).replace(microsecond=0).isoformat(),
+             "ttl_minutes": ttl_minutes}
+    kept = cohort or ((old.get("cohort") or old.get("class")) if same else None)
     if kept:
-        entry["class"] = kept
+        entry["cohort"] = kept
+        entry["class"] = kept                    # the name earlier releases read
     data[name] = entry
     _write(data)
     return entry
@@ -101,12 +114,13 @@ def _span(minutes: float) -> str:
 
 
 def rows(now: Optional[datetime] = None, defaults: Optional[Dict[str, Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
-    """One row per instance for `status`. `defaults` maps a pack id to its default cloud/gpu, used when the launch did not set them."""
+    """One row per instance for `instance list`. `defaults` maps a kind id to its default cloud/gpu, used when the create did not set them."""
     now = now or datetime.now(timezone.utc)
     out = []
     for name, e in sorted(load().items()):
         p = e.get("params") or {}
-        d = (defaults or {}).get(e.get("pack"), {})
+        kind = kind_of(e)
+        d = (defaults or {}).get(kind or "", {})
         try:
             started = datetime.fromisoformat(e["created_at"])
             if started.tzinfo is None:
@@ -116,20 +130,20 @@ def rows(now: Optional[datetime] = None, defaults: Optional[Dict[str, Dict[str, 
             elapsed = None
         ttl = e.get("ttl_minutes")
         left = None if ttl is None or elapsed is None else ttl - elapsed
-        out.append({"name": name, "pack": e.get("pack"), "cloud": p.get("cloud") or d.get("cloud"), "gpu": p.get("gpu") or p.get("instance_type") or d.get("gpu"),
-                    "class": e.get("class"), "created_at": e.get("created_at"), "elapsed_minutes": None if elapsed is None else int(elapsed), "ttl_minutes": ttl,
+        out.append({"name": name, "kind": kind, "cloud": p.get("cloud") or d.get("cloud"), "gpu": p.get("gpu") or p.get("instance_type") or d.get("gpu"),
+                    "cohort": e.get("cohort") or e.get("class"), "created_at": e.get("created_at"), "elapsed_minutes": None if elapsed is None else int(elapsed), "ttl_minutes": ttl,
                     "ttl_remaining_minutes": None if left is None else int(math.ceil(left))})
     return out
 
 
 def table(items: List[Dict[str, Any]]) -> str:
     if not items:
-        return "No instances recorded. Launch one: labagent launch <pack> --name NAME --cloud CLOUD --gpu H100"
-    head = ("NAME", "PACK", "CLOUD", "GPU", "ELAPSED", "TTL REMAINING")
+        return "No instances recorded. Create one: labagent instance create NAME --cloud CLOUD --gpu H100"
+    head = ("NAME", "KIND", "CLOUD", "GPU", "ELAPSED", "TTL REMAINING")
     body = []
     for i in items:
         left = i["ttl_remaining_minutes"]
-        body.append((i["name"], i["pack"] or "-", i["cloud"] or "-", i["gpu"] or "-",
+        body.append((i["name"], i["kind"] or "-", i["cloud"] or "-", i["gpu"] or "-",
                      "-" if i["elapsed_minutes"] is None else _span(i["elapsed_minutes"]),
                      "-" if left is None else ("expired" if left <= 0 else _span(left))))
     w = [max(len(str(r[c])) for r in [head] + body) for c in range(len(head))]

@@ -4,7 +4,7 @@ Colour and layout are for people only. They switch on when the stream is a termi
 (https://no-color.org), when the stream is a pipe or a file, or when TERM=dumb. `FORCE_COLOR` or `--color always` forces them on,
 `--color never` off. With them off, every command prints exactly what it always did, so logs, CI and scripts do not change.
 
-Nothing here decides what is printed, only how: packs still write plain text through `ctx.log`.
+Nothing here decides what is printed, only how: instance kinds still write plain text through `ctx.log`.
 """
 from __future__ import annotations
 
@@ -162,9 +162,9 @@ class Console:
         text = _URL.sub(lambda m: self.s(m.group(0), "cyan", "underline"), text)
         return _PRICE.sub(lambda m: self.s(m.group(0), "green", "bold"), text)
 
-    # ---- what packs print ----
+    # ---- what instance kinds print ----
     def log(self, msg: str) -> None:
-        """A line a pack wrote with ctx.log: warnings in yellow, details indented, links and prices picked out.
+        """A line a kind wrote with ctx.log: warnings in yellow, details indented, links and prices picked out.
 
         A quiet run (the default; --verbose turns it off) shows, while a step runs, only warnings and the first line with a price (which machine was picked
         and what it costs). Every other detail (ssh key checks, repeats of the offer, progress notes) is held back and printed only if that step fails.
@@ -185,11 +185,11 @@ class Console:
         else:
             self.line(self.highlight(msg))
 
-    def banner(self, pack_id: str, action: str, name: str, dry_run: bool = False) -> None:
+    def banner(self, what: str, action: str, name: str, dry_run: bool = False) -> None:
         s = self.s
         tag = "  " + s("DRY RUN", "yellow", "bold") if dry_run else ""
         self.line()
-        self.line(f" {s('labagent', 'bold', 'cyan')} {s(self.sym['dot'], 'gray')} {s(pack_id + ' ' + action, 'bold')} {s(self.sym['dot'], 'gray')} {name}{tag}")
+        self.line(f" {s('labagent', 'bold', 'cyan')} {s(self.sym['dot'], 'gray')} {s(what + ' ' + action, 'bold')} {s(self.sym['dot'], 'gray')} {name}{tag}")
         self.line(" " + s(self.sym["rule"] * (self.width - 2), "gray"))
 
     def _head(self, mark: str, n: int, total: int, step_id: str, title: str, tone: str) -> str:

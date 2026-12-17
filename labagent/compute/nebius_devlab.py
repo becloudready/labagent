@@ -1,6 +1,6 @@
 """Nebius Devlabs: Nebius's container product (Serverless AI). A Devlab is a container with a GPU, started from a curated template, and it
-comes with its own HTTPS address. There is no VM, no ssh, no Docker and no MIG, so it is for ONE JupyterLab (gpu-notebooks-container), never for
-the many-labs pack (gpu-notebooks), which needs a VM.
+comes with its own HTTPS address. There is no VM, no ssh, no Docker and no MIG, so it is for ONE JupyterLab (the container kind), never for
+the vm instance kind, which needs a VM.
 
 This provider shares the login, the project (so the region) and the platforms of NebiusProvider; only the product differs. Facts, each checked
 on 2026-11-22 against Nebius's OpenAPI file (https://api.nebius.cloud/openapi.json) and with `dryRun` create calls on a real project (nothing created):
@@ -84,7 +84,7 @@ class NebiusDevlabProvider(NebiusProvider):
         if not offers:
             menu = "; ".join(f"{o.instance_type} ${o.hourly_usd:.2f}/h" for o in self.offers(OfferQuery())[:6]) or "none"
             raise ComputeError(f"{spec.instance_type} is not offered in the Nebius project's region {region}. Offered there: {menu}. "
-                               f"See all: labagent compute offers --cloud {self.id}")
+                               f"See all: labagent offer list --cloud {self.id}")
         best = offers[0]
         return {"hourly_cents": round(best.hourly_usd * 100), "os_options": [], "gpu_type": best.gpu_type, "instance_type": best.instance_type}
 

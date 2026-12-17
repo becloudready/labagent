@@ -37,7 +37,7 @@ def public_half(key_file: str) -> str:
     """The public key line of a private key file. A key with a passphrase cannot be used by a job (nothing can type it), so it is refused."""
     path = Path(os.path.expanduser(str(key_file)))
     if not path.is_file():
-        raise ComputeError(f"the SSH key file {path} does not exist. Create one: labagent compute ssh-key-add --cloud <cloud> --name <name> --file {path}")
+        raise ComputeError(f"the SSH key file {path} does not exist. Create one: labagent ssh-key add --cloud <cloud> --name <name> --file {path}")
     line = _keygen(["-y", "-P", "", "-f", str(path)], f"read {path}").strip()
     if not fingerprint_of(line):
         raise ComputeError(f"{path} is not an SSH private key (or needs a passphrase, which a launch cannot type)")
@@ -45,7 +45,7 @@ def public_half(key_file: str) -> str:
 
 
 def private_fingerprint(key_file: str) -> str:
-    """`SHA256:...` of the public half of this private key file, the same text `ssh-keygen -lf` and `compute ssh-keys` show."""
+    """`SHA256:...` of the public half of this private key file, the same text `ssh-keygen -lf` and `ssh-key list` show."""
     return fingerprint_of(public_half(key_file))
 
 

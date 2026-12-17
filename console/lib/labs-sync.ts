@@ -1,4 +1,5 @@
-// Turn the output of `labagent packs --json` into lab rows. The catalog is the source of truth: nothing here lists a lab by hand.
+// Turn the output of `labagent instance kinds --json` into lab rows. A lab's slug is the kind's `store` (gpu-notebooks, gpu-notebooks-container):
+// the name earlier releases gave it, so lab rows, instances and jobs made before labagent 0.4.4 keep working. The catalog is the source of truth: nothing here lists a lab by hand.
 import { executeMany, query } from '@/lib/db';
 import { nowIso } from '@/lib/utils';
 import type { CostTier, LabParam } from '@/lib/types';
@@ -12,8 +13,9 @@ const TIERS = new Set<CostTier>(['free', 'low', 'metered', 'unknown']);
 export function parseCatalog(text: string): CatalogPack[] {
   let doc: unknown;
   try { doc = JSON.parse(text); } catch { throw new Error('catalog is not valid JSON'); }
-  const packs = (doc as { packs?: unknown })?.packs;
-  if (!Array.isArray(packs) || packs.length === 0) throw new Error('catalog has no packs');
+  const d = doc as { kinds?: unknown; packs?: unknown };
+  const packs = Array.isArray(d?.kinds) ? (d.kinds as Array<Partial<CatalogPack> & { store?: string }>).map(k => ({ ...k, id: k.store || k.id })) : d?.packs;   // `packs`: labagent before 0.4.4
+  if (!Array.isArray(packs) || packs.length === 0) throw new Error('catalog has no instance kinds');
   return packs.map((p, i) => {
     const o = p as Partial<CatalogPack>;
     if (!o.id || !o.title || !o.summary) throw new Error(`pack ${i} is missing id, title or summary`);

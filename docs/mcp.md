@@ -1,10 +1,9 @@
 # labagent as an MCP server
 
 `labagent mcp` lets an AI client (Claude Code, Claude Desktop, or anything else that speaks the
-[Model Context Protocol](https://modelcontextprotocol.io)) use labagent as a set of tools: it can look up packs and GPU prices, plan a launch, and, only if
-you switch that on, launch and destroy. The AI client is the agent; labagent stays the thing that does the work.
+[Model Context Protocol](https://modelcontextprotocol.io)) use labagent as a set of tools: it can look up GPU prices, plan an instance, and, only if
+you switch that on, create and delete instances. The AI client is the agent; labagent stays the thing that does the work.
 
-It is different from the plain-English front end (`labagent "deploy rag-tutorial"`), which turns one sentence into one command with a small local model.
 An MCP client can take several steps, read each result and decide the next one.
 
 ## Start it
@@ -29,41 +28,48 @@ API keys are read the usual way (`docs/compute.md`): the server holds none of it
 
 | Tool | What it does | Changes anything? |
 | --- | --- | --- |
-| `list_packs` | The packs; with a pack id, that pack's parameters | no |
+| `list_instance_kinds` | `vm` and `container`; with a kind, its settings | no |
 | `list_clouds` | GPU clouds and whether each API key is set (never the key) | no |
-| `gpu_offers` | Machines for rent right now, cheapest first, with hourly price | no (asks the clouds' price lists) |
+| `list_offers` | Machines for rent right now, cheapest first, with hourly price | no (asks the clouds' price lists) |
 | `list_ssh_keys` | Key ids, names and fingerprints in one cloud account | no |
-| `status` | What this computer launched and has not destroyed | no |
-| `plan_launch` | A dry run: checks the request, lists the steps, returns the command to run by hand | no |
-| `job_result` | Whether a launch or destroy started here is still running, and its result | no |
-| `launch` | Launches a pack. **Can rent machines and cost money** | yes, off by default |
-| `destroy` | Removes what an instance created. Cannot be undone | yes, off by default |
+| `list_instances` | What this computer created and has not deleted | no |
+| `show_instance` | One instance: kind, cloud, address, URLs, price, planned end (no passwords) | no |
+| `plan_instance` | A dry run: checks the request, lists the steps, returns the command to run by hand | no |
+| `job_result` | Whether a create or delete started here is still running, and its result | no |
+| `create_instance` | Creates an instance. **Rents a machine and costs money** | yes, off by default |
+| `delete_instance` | Deletes an instance and everything on it. Cannot be undone | yes, off by default |
 
-## Turning on launch and destroy
+Each tool runs one command: `instance kinds`, `cloud list`, `offer list`, `ssh-key list`, `instance list`, `instance show`, `instance create --dry-run`,
+`instance create`, `instance delete`.
+
+## Turning on create and delete
 
 ```bash
-labagent mcp --allow launch            # or LABAGENT_MCP_ALLOW=launch
-labagent mcp --allow launch,destroy
+labagent mcp --allow create            # or LABAGENT_MCP_ALLOW=create
+labagent mcp --allow create,delete
 ```
 
-Without `--allow` those two tools are not offered at all: the model plans, and you run the command it shows. With it, a launch starts in the
-background and returns a job id (a GPU launch takes 10 to 20 minutes); `job_result` reads the result when it is ready.
+Without `--allow` those two tools are not offered at all: the model plans, and you run the command it shows. With it, a create starts in the
+background and returns a job id (a GPU instance takes 10 to 20 minutes); `job_result` reads the result when it is ready.
 
-Keep your client's "ask before running this tool" prompt on for `launch` and `destroy`. Both are marked destructive so a client knows to ask, but the
-client decides whether it does. A cloud with no auto-delete bills until `destroy` runs, whoever started the machine.
+Keep your client's "ask before running this tool" prompt on for `create_instance` and `delete_instance`. Both are marked destructive so a client knows to ask, but the
+client decides whether it does. A cloud with no auto-delete bills until `delete_instance` (or `labagent instance delete`) runs, whoever started the machine.
+
+The names of earlier releases (`--allow launch,destroy`) are refused with the new ones named.
 
 ## What the model can and cannot do
 
 - It never writes a command line. Each tool is one fixed labagent command, and every argument is checked first (a value can never become a flag).
-- It cannot set `image`, `profile`, `ssh_key_file` or `keep_on_failure`: the same parameters a remote job may not set.
-- It does not see secrets. Lab tokens and passwords are not in the result envelope, the envelope's `secrets` list is dropped, and lines that look like
-  a login are removed from error text. Students' logins stay in the files `launch` writes on your computer.
-- The safety gates still apply (`LABAGENT_ALLOWED_ACCOUNTS` and the others): the server cannot set them.
+- It cannot set `image`, `profile`, `ssh_key_file` or `keep_on_failure`: the same settings a remote job may not set.
+- It does not see secrets. Notebook tokens and passwords are not in the result envelope, the envelope's `secrets` list is dropped, and lines that look
+  like a login are removed from error text. The logins stay in the files `create` writes on your computer.
+- `delete_instance` needs the name twice (`name` and `confirm_name`).
 
 Background jobs write their result and log to `~/.labagent/mcp/jobs/` (only you can read the folder).
 
 ## Checked, and not checked
 
-Checked on a real install: the protocol handshake, the tool list, `list_packs`, `list_clouds`, live `gpu_offers`, and `plan_launch` for `gpu-notebooks`.
-Not checked: a real `launch` or `destroy` started through the server (the job handling is covered by tests with a stand-in process), and clients other
+Checked on a real install with 0.4.3 (tool names of that release): the protocol handshake, the tool list, the pack list, `list_clouds`, live offers, and a
+planned launch for a VM. With 0.4.4 only the tests and a scripted client have run the renamed tools.
+Not checked: a real create or delete started through the server (the job handling is covered by tests with a stand-in process), and clients other
 than a scripted one.

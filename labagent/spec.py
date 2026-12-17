@@ -1,17 +1,17 @@
-"""Launch files: a YAML description of one pack run, so a long command line becomes a file you can keep, review and reuse.
+"""Instance files: a YAML description of one instance, so a long command line becomes a file you can keep, review and reuse.
 
-    pack: gpu-notebooks
+    kind: vm                      # optional: vm or container. Left out, the cloud decides (runpod rents containers, the rest VMs)
     name: nvidia-h100-hackathon
     params:
+      cloud: shadeform
       vendor: scaleway
       region: paris-france-1
-      ssh_key_id: ${SHADEFORM_SSH_KEY_ID}
       hours: 6
 
-`labagent launch -f file.yaml` and `labagent destroy -f file.yaml` use the same file. Flags on the command line win over the file.
+`labagent instance create -f file.yaml` uses it. Flags on the command line win over the file. `delete` needs only the name.
 
-`class: "Fall workshop"` (optional) names the class the machine is for. labagent only records it (`labagent status --json`, instances.json);
-a console that reads that record can attach the machine to the class of that name. It changes nothing about what is launched.
+`cohort: "Fall workshop"` (optional) names the group the machine is for. labagent only records it (`labagent instance list --json`,
+instances.json); a console that reads that record can attach the machine to it. It changes nothing about what is created.
 
 A file behaves exactly like the same `--param key=value` flags, because every value becomes the string the command line would
 have given: `hours: 6` is "6", `true` is "true", a list is a comma list. Only `true` and `false` are booleans: YAML's `yes`, `no`,
@@ -27,14 +27,15 @@ from typing import Any, Dict, Optional
 
 import yaml
 
-ALLOWED = ("pack", "name", "class", "params", "description")
+ALLOWED = ("kind", "name", "cohort", "params", "description")
+RENAMED = {"pack": "kind: vm or kind: container (or leave it out: the cloud decides)", "class": "cohort"}
 MAX_CLASS = 80
 MAX_BYTES = 1_000_000
 _VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 
 
 class SpecError(ValueError):
-    """A launch file that cannot be used. The message names the file and says what to change."""
+    """An instance file that cannot be used. The message names the file and says what to change."""
 
 
 class _Loader(yaml.SafeLoader):
@@ -127,7 +128,7 @@ def is_yaml(path: str) -> bool:
 def load_document(path: str, kind: str = "a labagent file") -> Dict[str, Any]:
     """Read a job, config or ruleset: JSON, or YAML when the file name ends in .yaml or .yml. The top level must be a mapping.
 
-    Unlike a launch file, nothing is expanded and nothing is turned into a string: a number stays a number and `"007"` stays text,
+    Unlike an instance file, nothing is expanded and nothing is turned into a string: a number stays a number and `"007"` stays text,
     exactly as the same document in JSON would read. Write an account id or a learner id that is all digits in quotes.
     """
     text = _read(path, kind)
@@ -143,8 +144,8 @@ def load_document(path: str, kind: str = "a labagent file") -> Dict[str, Any]:
     return doc
 
 
-def class_name(value: Optional[str], where: str = "class") -> Optional[str]:
-    """A class name as a person types it: one line, up to MAX_CLASS characters, no control characters. Empty means none."""
+def cohort_name(value: Optional[str], where: str = "cohort") -> Optional[str]:
+    """A cohort name as a person types it: one line, up to MAX_CLASS characters, no control characters. Empty means none."""
     v = (value or "").strip()
     if not v:
         return None
@@ -154,20 +155,23 @@ def class_name(value: Optional[str], where: str = "class") -> Optional[str]:
 
 
 def load(path: str, env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
-    """Read a launch file. Returns {"pack": str|None, "name": str|None, "class": str|None, "params": {str: str}}."""
+    """Read an instance file. Returns {"kind": str|None, "name": str|None, "cohort": str|None, "params": {str: str}}."""
     env = dict(os.environ) if env is None else env
-    doc = _yaml(_read(path, "a launch file"), path)
+    doc = _yaml(_read(path, "an instance file"), path)
     if doc is None:
-        raise SpecError(f"{path}: the file is empty. It needs at least `pack: <name>`")
+        raise SpecError(f"{path}: the file is empty. It needs at least `name: <name>` or some params")
     if not isinstance(doc, dict):
-        raise SpecError(f"{path}: the top level must be a mapping with pack, name and params")
+        raise SpecError(f"{path}: the top level must be a mapping with kind, name and params")
+    for old, new in RENAMED.items():
+        if old in doc:
+            raise SpecError(f"{path}: `{old}:` is no longer used. Write {new}")
     unknown = sorted(str(k) for k in doc if k not in ALLOWED)
     if unknown:
         raise SpecError(f"{path}: unknown key(s) {', '.join(unknown)}. Allowed: {', '.join(ALLOWED)}")
-    out: Dict[str, Any] = {"pack": None, "name": None, "class": None, "params": {}}
-    if doc.get("class") is not None:
-        out["class"] = class_name(_scalar(doc["class"], f"{path}: class", env), f"{path}: class")
-    for key in ("pack", "name"):
+    out: Dict[str, Any] = {"kind": None, "name": None, "cohort": None, "params": {}}
+    if doc.get("cohort") is not None:
+        out["cohort"] = cohort_name(_scalar(doc["cohort"], f"{path}: cohort", env), f"{path}: cohort")
+    for key in ("kind", "name"):
         if doc.get(key) is not None:
             v = _scalar(doc[key], f"{path}: {key}", env)
             if not v or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", v):
@@ -185,6 +189,6 @@ def load(path: str, env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
             val: Optional[str] = ",".join(str(x) for x in parts)
         else:
             val = _scalar(v, where, env)
-        if val is not None:                             # `key:` with nothing after it means "use the pack's default"
+        if val is not None:                             # `key:` with nothing after it means "use the default"
             out["params"][str(k)] = val
     return out

@@ -106,7 +106,10 @@ describe('lab sync', () => {
   });
   it('rejects a bad catalog', () => {
     expect(() => parseCatalog('nope')).toThrow(/JSON/);
-    expect(() => parseCatalog('{"packs":[]}')).toThrow(/no packs/);
+    expect(() => parseCatalog('{"packs":[]}')).toThrow(/no instance kinds/);
+    expect(() => parseCatalog('{"kinds":[]}')).toThrow(/no instance kinds/);
+    expect(parseCatalog('{"kinds":[{"id":"vm","store":"gpu-notebooks","title":"t","summary":"s","platforms":["shadeform"],"cost_tier":"metered","params":[]}]}')
+      .map(k => k.id)).toEqual(['gpu-notebooks']);           // the lab slug is the store, the name earlier releases used
     expect(() => parseCatalog('{"packs":[{"id":"Bad Id","title":"t","summary":"s"}]}')).toThrow(/slug/);
     expect(() => parseCatalog('{"packs":[{"id":"ok"}]}')).toThrow(/missing/);
   });
@@ -121,12 +124,12 @@ describe('lab sync', () => {
     expect((db.prepare('SELECT summary FROM labs').get() as { summary: string }).summary).toBe("it's a lab? yes");
   });
   const labagent = process.env.LABAGENT_BIN || '../.venv/bin/labagent';
-  it.skipIf(!existsSync(labagent))('seeds from the real `labagent packs --json`', async () => {
-    const out = execFileSync(labagent, ['packs', '--json'], { encoding: 'utf-8' });
+  it.skipIf(!existsSync(labagent))('seeds from the real `labagent instance kinds --json`, with the slugs of earlier releases', async () => {
+    const out = execFileSync(labagent, ['instance', 'kinds', '--json'], { encoding: 'utf-8' });
     const r = await syncLabs(out);
-    expect(r.total).toBeGreaterThanOrEqual(3);
-    const slugs = (await query<{ slug: string }>('SELECT slug FROM labs')).map(l => l.slug);
-    expect(slugs).toContain('rag-ide');
+    expect(r.total).toBe(2);
+    const slugs = (await query<{ slug: string }>("SELECT slug FROM labs WHERE status='active'")).map(l => l.slug).sort();
+    expect(slugs).toEqual(['gpu-notebooks', 'gpu-notebooks-container']);
   });
 });
 

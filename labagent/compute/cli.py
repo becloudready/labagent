@@ -1,15 +1,15 @@
-"""`labagent compute clouds | offers | ssh-keys | ssh-key-add`: what can be rented right now, from whom, and what to type into `launch`.
-Everything is read only except `ssh-key-add`, which adds one PUBLIC key to your cloud account (free, and you can delete it there).
+"""`labagent cloud list`, `offer list`, `ssh-key list | add`: what can be rented right now, from whom, and what to give `instance create`.
+Everything is read only except `ssh-key add`, which adds one PUBLIC key to your cloud account (free, and you can delete it there).
 
-    labagent compute clouds                                       which clouds are wired in, and whether their key is set
-    labagent compute offers --cloud shadeform --gpu H100          a table, cheapest first
-    labagent compute offers --cloud shadeform --gpu H100 --json   the same as JSON, for a console or script
-    labagent compute ssh-keys --cloud shadeform                   the ssh_key_id values you can use, with each key's fingerprint
-    labagent compute ssh-key-add --cloud all --name NAME          make ONE key for launches (once) and add its public half to every cloud
+    labagent cloud list                                       which clouds are wired in, and whether their key is set
+    labagent offer list --cloud shadeform --gpu H100          a table, cheapest first
+    labagent offer list --cloud shadeform --gpu H100 --json   the same as JSON, for a console or script
+    labagent ssh-key list --cloud shadeform                   the ssh_key_id values you can use, with each key's fingerprint
+    labagent ssh-key add --cloud all --name NAME              make ONE key for instances (once) and add its public half to every cloud
 
 The JSON is a contract for a console: every document has `schema` (what it is and its version), `status` (ok or failed) and, on
 failure, `error`. Keys are only ever added, never renamed or removed. With --json a failure is a JSON document on stdout and exit 2,
-so a caller never has to parse text. Each offer carries `launch`, the gpu-notebooks parameters that select exactly that offer.
+so a caller never has to parse text. Each offer carries `launch`, the `instance create` settings that select exactly that offer.
 """
 from __future__ import annotations
 
@@ -31,10 +31,10 @@ SCHEMAS = {"clouds": "compute.clouds/1", "offers": "compute.offers/1", "ssh-keys
 SCHEMAS["ssh-key-add-all"] = "compute.ssh-key-all/1"
 ALL = "all"                                                 # --cloud all: every cloud whose API key is set
 
-# ---- gpu-notebooks hints ----------------------------------------------------------------------------------------------
-# Smallest-slice MIG instances per GPU, for the families the gpu-notebooks pack has been designed around. Anything not listed has no
+# ---- instance create hints -------------------------------------------------------------------------------------------
+# Smallest-slice MIG instances per GPU, for the families the vm instance kind has been designed around. Anything not listed has no
 # estimate (None) rather than a guess: `nvidia-smi mig -lgip` on the VM is the authority. This and `launch_params` are the only
-# places this module knows about a pack.
+# places this module knows about an instance kind.
 MIG_SLICES_PER_GPU = {"H100": 7, "H100_nvl": 7, "H200": 7, "A100": 7, "A100_80G": 7}
 
 
@@ -44,7 +44,7 @@ def max_labs(o: Offer) -> Optional[int]:
 
 
 def launch_params(cloud: str, o: Offer) -> Dict[str, str]:
-    """The gpu-notebooks parameters that select this offer. `os` and `ssh_key_id` are yours to choose: see os_options and `compute ssh-keys`."""
+    """The `instance create` settings that select this offer. `os` and `ssh_key_id` are yours to choose: see os_options and `ssh-key list`."""
     return {"cloud": cloud, "instance_type": o.instance_type, "vendor": o.vendor, "region": o.region}
 
 
@@ -147,14 +147,16 @@ def offers_text(cloud: str, offers: List[Offer], total: int, show_all: bool, s: 
         if clouds:
             cloud = clouds[first_i]
         p = launch_params(cloud, first)
-        flags = " ".join(f"--param {shlex.quote(f'{k}={_clean(v)}')}" for k, v in p.items())      # it is pasted into a shell
-        keys = f"labagent compute ssh-keys --cloud {shlex.quote(_clean(cloud))}"
+        first_class = {"cloud": "--cloud", "instance_type": "--gpu"}                    # the rest stay --param
+        flags = " ".join(f"{first_class[k]} {shlex.quote(_clean(v))}" for k, v in p.items() if k in first_class)
+        flags += "".join(f" --param {shlex.quote(f'{k}={_clean(v)}')}" for k, v in p.items() if k not in first_class)   # it is pasted into a shell
+        keys = f"labagent ssh-key list --cloud {shlex.quote(_clean(cloud))}"
         if first.kind == "container":
             lines.append("\nNext, for the first available row (a container: no Docker or MIG, so one JupyterLab on the whole GPU):\n  "
-                         + s(f"labagent launch gpu-notebooks-container --name <name> {flags}", "cyan"))
+                         + s(f"labagent instance create <name> {flags}", "cyan"))
         else:
             lines.append(f"\nNext, for the first available row (pick an os above; ssh_key_id from `{keys}`):\n  "
-                         + s(f"labagent launch gpu-notebooks --name <name> {flags} --param os=<image> --param ssh_key_id=<id>", "cyan"))
+                         + s(f"labagent instance create <name> {flags} --param os=<image> --param ssh_key_id=<id>", "cyan"))
             lines.append("A VM can be split into MIG slices, one JupyterLab each (the default, --mode mig), or give one JupyterLab the whole VM: add --mode whole.")
     lines.append(s("LABS = MIG slices at the smallest size, an estimate; - means unknown. Capacity changes within minutes.", "gray"))
     return "\n".join(lines)
@@ -169,7 +171,7 @@ def keys_text(cloud: str, keys: List[providers.SshKey], s: Optional[Style] = Non
     return (top + _table(rows, ["SSH_KEY_ID", "DEFAULT", "NAME", "FINGERPRINT"], _painter(s) if s.on else None)
             + "\n\n" + s("Use one as ssh_key_id. The launch logs in from this machine, so it needs the private half too (ssh_key_file). "
                           "A launch checks the two match before it rents anything. The account's default key is usually one you do not hold: "
-                          "make your own with `labagent compute ssh-key-add`.", "gray"))
+                          "make your own with `labagent ssh-key add`.", "gray"))
 
 
 def clouds_text(clouds: List[Dict[str, Any]], s: Optional[Style] = None, dot: str = "-") -> str:
@@ -186,17 +188,20 @@ def clouds_text(clouds: List[Dict[str, Any]], s: Optional[Style] = None, dot: st
 
 # ---- command line -----------------------------------------------------------------------------------------------------
 
-def add_parser(sub) -> None:
-    c = sub.add_parser("compute", help="Rent compute from a cloud: what is on offer, what it costs, your SSH keys (read only)")
-    cs = c.add_subparsers(dest="compute_cmd", required=True, metavar="{clouds,offers,ssh-keys,ssh-key-add}")
+def add_parsers(sub) -> None:
+    """Three resources, each with its own verbs: `cloud list`, `offer list`, `ssh-key list | add`."""
     colour = dict(choices=("auto", "always", "never"), default="auto", help="Colour the table: auto = only on a terminal, never with NO_COLOR set")
-    cloud = dict(metavar="CLOUD", help="Whose API to ask. Required: see `labagent compute clouds`")
+    cloud = dict(metavar="CLOUD", help="Whose API to ask. Required: see `labagent cloud list`")
 
-    k = cs.add_parser("clouds", help="Which clouds this install can talk to, and whether each one's API key is set")
+    cl = sub.add_parser("cloud", help="The clouds this install can rent from").add_subparsers(dest="verb", required=True, metavar="{list}")
+    k = cl.add_parser("list", help="Which clouds this install can talk to, and whether each one's API key is set")
+    k.set_defaults(compute_cmd="clouds")
     k.add_argument("--json", action="store_true", help="Machine-readable output for a console or script")
     k.add_argument("--color", **colour)
 
-    o = cs.add_parser("offers", help="List GPU machines you can rent right now, cheapest first. Without --cloud: every cloud whose API key is set")
+    of = sub.add_parser("offer", help="GPU machines you can rent right now (read only)").add_subparsers(dest="verb", required=True, metavar="{list}")
+    o = of.add_parser("list", help="List GPU machines you can rent right now, cheapest first. Without --cloud: every cloud whose API key is set")
+    o.set_defaults(compute_cmd="offers")
     o.add_argument("--cloud", **cloud)
     o.add_argument("--gpu", metavar="TYPE", help="GPU family, e.g. H100, H200, A100, L40S")
     o.add_argument("--gpus", type=int, metavar="N", help="Exactly this many GPUs per machine, e.g. 8")
@@ -204,19 +209,22 @@ def add_parser(sub) -> None:
     o.add_argument("--vendor", help="The datacenter company behind the offer, e.g. scaleway")
     o.add_argument("--region", help="e.g. paris-france-1")
     o.add_argument("--location", choices=providers.LOCATIONS, help="Where: europe, north-america or asia-pacific (default any)")
-    o.add_argument("--kind", choices=KINDS, help="vm or baremetal can run this pack's labs; container cannot")
+    o.add_argument("--kind", choices=KINDS, help="vm or baremetal run a vm instance (JupyterLab per GPU slice); container runs a container instance")
     o.add_argument("--max-price", type=float, metavar="USD", help="At most this many dollars per hour")
     o.add_argument("--all", action="store_true", help="Include shapes that are sold out right now")
     o.add_argument("--limit", type=int, metavar="N", help="Show only the N cheapest")
     o.add_argument("--json", action="store_true", help="Machine-readable output for a console or script")
     o.add_argument("--color", **colour)
 
-    s = cs.add_parser("ssh-keys", help="List the SSH keys in one cloud account: the ssh_key_id values for launch")
+    sk = sub.add_parser("ssh-key", help="SSH keys in your cloud accounts").add_subparsers(dest="verb", required=True, metavar="{list,add}")
+    s = sk.add_parser("list", help="List the SSH keys in one cloud account: the ssh_key_id values for instance create")
+    s.set_defaults(compute_cmd="ssh-keys")
     s.add_argument("--cloud", **cloud)
     s.add_argument("--json", action="store_true", help="Machine-readable output for a console or script")
     s.add_argument("--color", **colour)
 
-    a = cs.add_parser("ssh-key-add", help="Make an SSH key for launches (if its file is missing) and add its PUBLIC half to the cloud account")
+    a = sk.add_parser("add", help="Make an SSH key for instances (if its file is missing) and add its PUBLIC half to the cloud account")
+    a.set_defaults(compute_cmd="ssh-key-add")
     a.add_argument("--cloud", metavar="CLOUD", help="Whose account gets the key, or `all` for every cloud whose API key is set: one key for all clouds")
     a.add_argument("--name", required=True, help="What the cloud calls the key, e.g. labagent-console")
     a.add_argument("--file", metavar="PATH", help="Private key file (default: ~/.labagent/keys/labagent_ed25519, one key for every cloud). Created if missing, never overwritten")
@@ -226,7 +234,7 @@ def add_parser(sub) -> None:
 
 def _provider(args) -> providers.Provider:
     if not getattr(args, "cloud", None):
-        raise ComputeError(f"--cloud is required. Available: {', '.join(sorted(providers.PROVIDERS))}. See them with: labagent compute clouds")
+        raise ComputeError(f"--cloud is required. Available: {', '.join(sorted(providers.PROVIDERS))}. See them with: labagent cloud list")
     return providers.make(args.cloud)
 
 
@@ -250,7 +258,7 @@ def run(args) -> int:
             print(f"error: {e}", file=sys.stderr)
         return 2
     print(json.dumps(out, indent=2) if args.json else out)
-    return getattr(args, "_rc", 0)                               # 2 when `ssh-key-add --cloud all` could not add the key somewhere
+    return getattr(args, "_rc", 0)                               # 2 when `ssh-key add --cloud all` could not add the key somewhere
 
 
 def _run(args, kind: str, con: Console):
@@ -292,7 +300,7 @@ def _offers_everywhere(args, query: OfferQuery, s: Style, dot: str):
     configured = [c for c in providers.catalog() if c["credentials"]["configured"] and "offers" in c["capabilities"]]
     if not configured:
         raise ComputeError(f"no cloud has an API key set, so there is nothing to search. Available: {', '.join(sorted(providers.PROVIDERS))}. "
-                           "Set a key (see: labagent compute clouds) or name one with --cloud")
+                           "Set a key (see: labagent cloud list) or name one with --cloud")
     rows: List[Any] = []
     warnings: List[str] = []
     searched: List[str] = []
@@ -331,7 +339,7 @@ def _key_add_all(args, s: Style):
     path = os.path.expanduser(args.file or keyfiles.default_key_file())
     configured = [c for c in providers.catalog() if c["credentials"]["configured"] and "ssh_keys" in c["capabilities"]]
     if not configured:
-        raise ComputeError("no cloud has an API key set, so there is nowhere to add the key. See: labagent compute clouds")
+        raise ComputeError("no cloud has an API key set, so there is nowhere to add the key. See: labagent cloud list")
     public, made = keyfiles.ensure_key(path, name)
     fingerprint = providers.fingerprint_of(public)
     rows: List[Dict[str, Any]] = []
