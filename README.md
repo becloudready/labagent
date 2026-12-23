@@ -1,19 +1,23 @@
-# labagent: open-source CLI to launch GPU instances with JupyterLab on any neocloud, for workshops, hackathons and training
+# labagent
 
-GPU neoclouds: RunPod, Lambda, Nebius, Shadeform. Hyperscalers: AWS, Azure, Google Cloud
+Launch a GPU on any cloud with one command.
 
 [![PyPI](https://img.shields.io/pypi/v/labagent)](https://pypi.org/project/labagent/)
 [![Python](https://img.shields.io/pypi/pyversions/labagent)](https://pypi.org/project/labagent/)
 [![CI](https://github.com/becloudready/labagent/actions/workflows/ci.yml/badge.svg)](https://github.com/becloudready/labagent/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-labagent rents a GPU instance with one command and deletes it with one more. On a VM it splits the GPU into MIG slices and gives each slice its own JupyterLab, with a URL and login per notebook; on a container cloud it opens the cloud's own JupyterLab. `create` resumes after a failure. `delete` removes only what `create` made.
+Website: [labagent.dev](https://labagent.dev)
 
-Built for people who run labs for other people:
+labagent finds live GPU offers across clouds, rents the cheapest one that fits, and gives you JupyterLab or SSH. When you're done, one command deletes everything it created, so billing stops.
 
-* Trainers and instructor-led training teams who set up the same hands-on lab for 5 to 50 learners every cohort
-* Training academies and college courses that need GPU labs without buying a lab platform
-* GPU and cloud providers who want developer adoption through workshops and hackathons running on their own capacity
+- One CLI for RunPod, Lambda, Nebius, Shadeform, AWS, Azure and Google Cloud
+- Live offers from every cloud you have a key for, cheapest first
+- One SSH key for every cloud
+- Split one H100 into up to 7 isolated GPUs with MIG
+- JSON output and an MCP server, so AI coding agents can launch GPUs too
+
+Free and open source (Apache-2.0).
 
 ## Install 
 Mac
