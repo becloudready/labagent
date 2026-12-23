@@ -16,7 +16,7 @@ labagent finds live GPU offers across clouds, rents the cheapest one that fits, 
 - One SSH key for every cloud
 - Auto-delete timer (`--ttl`) on Shadeform, AWS and Google Cloud, so a forgotten GPU doesn't run all weekend. On RunPod, Lambda, Nebius and Azure it sets a planned end and you run `labagent instance delete`
 - Split one H100 into up to 7 isolated GPUs with MIG
-- JSON output and an MCP server, so AI coding agents can launch GPUs too
+- JSON output and an MCP server, so an AI agent can launch a GPU sandbox and delete it when the job is done
 
 Free and open source (Apache-2.0).
 
@@ -60,7 +60,8 @@ The cloud picks the kind; `--kind` is only needed to override it. Prices and SSH
 
 - Fine-tune or serve an open model on whichever cloud has stock today
 - Compare the same job across clouds without learning four consoles
-- Give an AI coding agent a GPU it can create and destroy safely
+- Give an AI agent a disposable GPU sandbox through MCP: read-only by default, create and delete only with `--allow` ([docs/mcp.md](docs/mcp.md))
+- Use a throwaway GPU sandbox for AI development: break the environment, delete it, start clean
 - Run a workshop or hackathon: one H100 becomes 7 private JupyterLabs, one per attendee
 
 ## Run a GPU cloud?
