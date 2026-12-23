@@ -1,7 +1,7 @@
 name: release
 # Publishes to PyPI with Trusted Publishing (OIDC): no API token is stored anywhere.
 # One-time setup on pypi.org: Your projects > Publishing > add a (pending) publisher with
-#   owner/repo = becloudready/labagent, workflow = release.yml, environment = pypi
+#   owner/repo = labagent-dev/labagent, workflow = release.yml, environment = pypi
 on:
   push:
     tags: ["v*"]

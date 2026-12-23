@@ -1,19 +1,23 @@
-# labagent: open-source CLI to launch GPU instances with JupyterLab on any neocloud, for workshops, hackathons and training
+# labagent
 
-GPU neoclouds: RunPod, Lambda, Nebius, Shadeform. Hyperscalers: AWS, Azure, Google Cloud
+Launch a GPU on any cloud with one command.
 
 [![PyPI](https://img.shields.io/pypi/v/labagent)](https://pypi.org/project/labagent/)
 [![Python](https://img.shields.io/pypi/pyversions/labagent)](https://pypi.org/project/labagent/)
-[![CI](https://github.com/becloudready/labagent/actions/workflows/ci.yml/badge.svg)](https://github.com/becloudready/labagent/actions/workflows/ci.yml)
+[![CI](https://github.com/labagent-dev/labagent/actions/workflows/ci.yml/badge.svg)](https://github.com/labagent-dev/labagent/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-labagent rents a GPU instance with one command and deletes it with one more. On a VM it splits the GPU into MIG slices and gives each slice its own JupyterLab, with a URL and login per notebook; on a container cloud it opens the cloud's own JupyterLab. `create` resumes after a failure. `delete` removes only what `create` made.
+Website: [labagent.dev](https://labagent.dev)
 
-Built for people who run labs for other people:
+labagent finds live GPU offers across clouds, rents the cheapest one that fits, and gives you JupyterLab or SSH. When you're done, one command deletes everything it created, so billing stops.
 
-* Trainers and instructor-led training teams who set up the same hands-on lab for 5 to 50 learners every cohort
-* Training academies and college courses that need GPU labs without buying a lab platform
-* GPU and cloud providers who want developer adoption through workshops and hackathons running on their own capacity
+- One CLI for RunPod, Lambda, Nebius, Shadeform, AWS, Azure and Google Cloud
+- Live offers from every cloud you have a key for, cheapest first
+- One SSH key for every cloud
+- Split one H100 into up to 7 isolated GPUs with MIG
+- JSON output and an MCP server, so AI coding agents can launch GPUs too
+
+Free and open source (Apache-2.0).
 
 ## Install 
 Mac
@@ -51,13 +55,24 @@ Every command belongs to the resource it acts on: `instance`, `offer`, `cloud`, 
 
 The cloud picks the kind; `--kind` is only needed to override it. Prices and SSH keys: [docs/compute.md](docs/compute.md).
 
+## What people use it for
+
+- Fine-tune or serve an open model on whichever cloud has stock today
+- Compare the same job across clouds without learning four consoles
+- Give an AI coding agent a GPU it can create and destroy safely
+- Run a workshop or hackathon: one H100 becomes 7 private JupyterLabs, one per attendee
+
+## Run a GPU cloud?
+
+Want your cloud supported, or a template that runs on your GPUs? Open an issue or see https://labagent.dev/providers. Every provider gets the same support.
+
 ## Workshops, hackathons and instructor-led training
 
 Put the instance in one YAML file ([examples](examples/), [format](docs/launch-files.md)), create it before the session and delete it after, so you pay only for the hours used:
 
 ```bash
 labagent instance create -f workshop.yaml    # one JupyterLab per GPU slice
-labagent instance delete workshop            # removes everything create made
+labagent instance delete <name>              # the name: in workshop.yaml; removes everything create made
 ```
 ## Web console
 
@@ -65,11 +80,11 @@ labagent instance delete workshop            # removes everything create made
 It runs on one machine next to labagent, in Docker: `cd console && cp labagent.env.example labagent.env && ./labagent-console up`.
 [console/README.md](console/README.md). `pip install labagent` installs the CLI only.
 
-## Teaching with labagent?
+Apache-2.0. [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md). Use it from an AI client: [MCP server](docs/mcp.md). Maintained by [BeCloudReady](https://becloudready.com/).
+
+## Need managed labs?
 
 labagent is free and open source. If you run cohorts and would rather not run the environments yourself, BeCloudReady runs managed hands-on labs for a fixed price per cohort, and builds custom setups for your course.
 
 * Trainers and training companies: we're taking a few design partners for early 2027 cohorts, at cloud cost. Details on /labs.
 * GPU and cloud providers: want your cloud supported, or a hackathon or workshop driving developer adoption on your capacity? Open an issue or reach out through becloudready.com/labs.
-
-Apache-2.0. [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md). Use it from an AI client: [MCP server](docs/mcp.md). Maintained by [BeCloudReady](https://becloudready.com/).
