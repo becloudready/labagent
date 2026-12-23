@@ -20,7 +20,7 @@
     "seed:labs": "npm run -s labs:sql && tsx scripts/apply-sql.ts .data/labs.sql"
   },
   "dependencies": {
-    "better-sqlite3": "^12.8.0",
+    "better-sqlite3": "^13.2.0",
     "clsx": "^2.1.1",
     "date-fns": "^4.1.0",
     "jose": "^6.3.1",
