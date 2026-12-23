@@ -3,6 +3,7 @@
 `labagent mcp` lets an AI client (Claude Code, Claude Desktop, or anything else that speaks the
 [Model Context Protocol](https://modelcontextprotocol.io)) use labagent as a set of tools: it can look up GPU prices, plan an instance, and, only if
 you switch that on, create and delete instances. The AI client is the agent; labagent stays the thing that does the work.
+Used this way, labagent gives an agent a GPU sandbox: a whole GPU machine in your own cloud account that it can start, use and delete.
 
 An MCP client can take several steps, read each result and decide the next one.
 

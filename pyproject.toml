@@ -11,7 +11,7 @@ requires-python = ">=3.9"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "BeCloudReady" }]
-keywords = ["gpu", "gpu-cloud", "neocloud", "cli", "h100", "jupyterlab", "llm", "fine-tuning", "inference", "mcp", "runpod", "lambda", "nebius", "shadeform"]
+keywords = ["gpu", "gpu-cloud", "neocloud", "cli", "h100", "jupyterlab", "llm", "fine-tuning", "inference", "mcp", "mcp-server", "gpu-sandbox", "ai-sandbox", "ai-agents", "runpod", "lambda", "nebius", "shadeform"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Environment :: Console",
