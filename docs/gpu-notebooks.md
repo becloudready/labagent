@@ -1,6 +1,6 @@
 # GPU instances: one JupyterLab per GPU slice (kind `vm`), or the cloud's own (kind `container`)
 
-Rent a GPU VM, split each GPU into NVIDIA MIG slices, and give every slice its own Docker container with JupyterLab. One `labagent instance create` prints a URL and a login for every lab. Built for hackathons and workshops on GPU clouds: an H100 gives 7 labs, an 8-GPU box 56.
+Rent a GPU VM, split each GPU into NVIDIA MIG slices, and give every slice its own Docker container with JupyterLab. One `labagent instance create` prints a URL and a login for every lab. An H100 gives 7 isolated labs and an 8-GPU box 56: one per person on a team, in a class or at a hackathon.
 
 ```bash
 # one-time: put your key in ~/.labagent/credentials (chmod 600), or export SHADEFORM_API_KEY
