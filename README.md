@@ -14,6 +14,7 @@ labagent finds live GPU offers across clouds, rents the cheapest one that fits, 
 - One CLI for RunPod, Lambda, Nebius, Shadeform, AWS, Azure and Google Cloud
 - Live offers from every cloud you have a key for, cheapest first
 - One SSH key for every cloud
+- Auto-delete timer (`--ttl`) on Shadeform, AWS and Google Cloud, so a forgotten GPU doesn't run all weekend. On RunPod, Lambda, Nebius and Azure it sets a planned end and you run `labagent instance delete`
 - Split one H100 into up to 7 isolated GPUs with MIG
 - JSON output and an MCP server, so AI coding agents can launch GPUs too
 
@@ -66,6 +67,12 @@ The cloud picks the kind; `--kind` is only needed to override it. Prices and SSH
 
 Want your cloud supported, or a template that runs on your GPUs? Open an issue or see https://labagent.dev/providers. Every provider gets the same support.
 
+## Web console
+
+`console/` is an optional web console: instructors create and delete instances, participants open their notebooks, admins see cost and activity.
+It runs on one machine next to labagent, in Docker: `cd console && cp labagent.env.example labagent.env && ./labagent-console up`.
+[console/README.md](console/README.md). `pip install labagent` installs the CLI only.
+
 ## Workshops, hackathons and instructor-led training
 
 Put the instance in one YAML file ([examples](examples/), [format](docs/launch-files.md)), create it before the session and delete it after, so you pay only for the hours used:
@@ -74,11 +81,6 @@ Put the instance in one YAML file ([examples](examples/), [format](docs/launch-f
 labagent instance create -f workshop.yaml    # one JupyterLab per GPU slice
 labagent instance delete <name>              # the name: in workshop.yaml; removes everything create made
 ```
-## Web console
-
-`console/` is an optional web console: instructors create and delete instances, participants open their notebooks, admins see cost and activity.
-It runs on one machine next to labagent, in Docker: `cd console && cp labagent.env.example labagent.env && ./labagent-console up`.
-[console/README.md](console/README.md). `pip install labagent` installs the CLI only.
 
 Apache-2.0. [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md). Use it from an AI client: [MCP server](docs/mcp.md). Maintained by [BeCloudReady](https://becloudready.com/).
 
