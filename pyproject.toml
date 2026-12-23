@@ -34,9 +34,9 @@ dev = ["pytest>=8", "build>=1.2", "twine>=5"]
 
 [project.urls]
 Homepage = "https://labagent.dev"
-Source = "https://github.com/becloudready/labagent"
-Issues = "https://github.com/becloudready/labagent/issues"
-Documentation = "https://github.com/becloudready/labagent/tree/main/docs"
+Source = "https://github.com/labagent-dev/labagent"
+Issues = "https://github.com/labagent-dev/labagent/issues"
+Documentation = "https://github.com/labagent-dev/labagent/tree/main/docs"
 
 [project.scripts]
 labagent = "labagent.cli:main"

@@ -23,7 +23,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .errors import ComputeError
 
-USER_AGENT = "labagent-compute (+https://github.com/becloudready/labagent)"
+USER_AGENT = "labagent-compute (+https://github.com/labagent-dev/labagent)"
 
 
 # Where a machine is, in the words a learner uses. The country is the two-letter code a cloud puts first in a region's display name

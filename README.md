@@ -4,7 +4,7 @@ Launch a GPU on any cloud with one command.
 
 [![PyPI](https://img.shields.io/pypi/v/labagent)](https://pypi.org/project/labagent/)
 [![Python](https://img.shields.io/pypi/pyversions/labagent)](https://pypi.org/project/labagent/)
-[![CI](https://github.com/becloudready/labagent/actions/workflows/ci.yml/badge.svg)](https://github.com/becloudready/labagent/actions/workflows/ci.yml)
+[![CI](https://github.com/labagent-dev/labagent/actions/workflows/ci.yml/badge.svg)](https://github.com/labagent-dev/labagent/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 Website: [labagent.dev](https://labagent.dev)
