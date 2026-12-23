@@ -5,13 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "labagent"
 dynamic = ["version"]
-description = "Open-source CLI to rent GPU instances with JupyterLab on them from several clouds (Shadeform, Lambda, Nebius, RunPod): create, list, show, delete."
+description = "Launch a GPU on any cloud with one command: RunPod, Lambda, Nebius, Shadeform, AWS, Azure and Google Cloud."
 readme = "README.md"
 requires-python = ">=3.9"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "BeCloudReady" }]
-keywords = ["gpu", "jupyterlab", "mig", "cloud", "neocloud", "shadeform", "lambda", "nebius", "runpod", "h100", "workshop", "training", "mcp"]
+keywords = ["gpu", "gpu-cloud", "neocloud", "cli", "h100", "jupyterlab", "llm", "fine-tuning", "inference", "mcp"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Environment :: Console",
@@ -33,7 +33,7 @@ dependencies = ["cryptography>=42", "pyyaml>=6"]
 dev = ["pytest>=8", "build>=1.2", "twine>=5"]
 
 [project.urls]
-Homepage = "https://github.com/becloudready/labagent"
+Homepage = "https://labagent.dev"
 Source = "https://github.com/becloudready/labagent"
 Issues = "https://github.com/becloudready/labagent/issues"
 Documentation = "https://github.com/becloudready/labagent/tree/main/docs"
