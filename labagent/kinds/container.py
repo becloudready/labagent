@@ -100,7 +100,7 @@ class GpuNotebooksContainer(GpuNotebooks):
         cloud = str(p["cloud"])
         if cloud not in ("auto", "nebius") + self.platforms:
             raise StepError(f"cloud {cloud} cannot start its own JupyterLab on a machine it creates, so a container instance cannot use it. "
-                            f"Clouds that can: {', '.join(self.platforms)} (nebius means nebius-devlab here). For VMs (lambda, nebius, shadeform, aws, azure, gcp) use --kind vm")
+                            f"Clouds that can: {', '.join(self.platforms)} (nebius means nebius-devlab here). For VMs (lambda, nebius, shadeform, jarvislabs, aws, azure, gcp) use --kind vm")
         return 1
 
     def _auto_clouds(self, searching: bool = False):

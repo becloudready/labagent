@@ -11,7 +11,7 @@ Website: [labagent.dev](https://labagent.dev)
 
 labagent finds live GPU offers across clouds, rents the cheapest one that fits, and gives you JupyterLab or SSH. When you're done, one command deletes everything it created, so billing stops.
 
-- One CLI for RunPod, Lambda, Nebius, Shadeform, AWS, Azure and Google Cloud
+- One CLI for RunPod, Lambda, Nebius, Shadeform, JarvisLabs, AWS, Azure and Google Cloud
 - Live offers from every cloud you have a key for, cheapest first
 - One SSH key for every cloud
 - Auto-delete timer (`--ttl`) on Shadeform, AWS and Google Cloud, so a forgotten GPU doesn't run all weekend. On RunPod, Lambda, Nebius and Azure it sets a planned end and you run `labagent instance delete`
@@ -52,7 +52,7 @@ Every command belongs to the resource it acts on: `instance`, `offer`, `cloud`, 
 
 | Kind | What you get | Clouds |
 |---|---|---|
-| `vm` | A rented GPU VM with an ssh login, nothing installed. With `--app jupyter`, each MIG slice (or the whole VM) gets its own JupyterLab. [Guide](docs/gpu-notebooks.md) | Shadeform, Lambda, Nebius, AWS, Azure, Google Cloud |
+| `vm` | A rented GPU VM with an ssh login, nothing installed. With `--app jupyter`, each MIG slice (or the whole VM) gets its own JupyterLab. [Guide](docs/gpu-notebooks.md) | Shadeform, Lambda, Nebius, JarvisLabs, AWS, Azure, Google Cloud |
 | `container` | A rented GPU pod with the cloud's own JupyterLab and URL | RunPod, Nebius Devlab |
 
 The cloud picks the kind; `--kind` is only needed to override it. Prices and SSH keys: [docs/compute.md](docs/compute.md).

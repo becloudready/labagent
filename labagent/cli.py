@@ -278,7 +278,7 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("name", nargs="?", help="Instance name: lower-case letters, digits and dashes. Default: the kind's default (gpu)")
     c.add_argument("-f", "--file", metavar="FILE", help="YAML instance file with kind, name, cohort and params. Flags win over it")
     c.add_argument("--kind", help="vm (one JupyterLab per GPU slice, on a VM) or container (the cloud's own JupyterLab). Default: the cloud decides")
-    c.add_argument("--cloud", metavar="CLOUD", help="shadeform, lambda, nebius, aws, azure, gcp (vm); runpod, nebius-devlab (container); auto = cheapest with a key (never aws, azure or gcp)")
+    c.add_argument("--cloud", metavar="CLOUD", help="shadeform, lambda, nebius, jarvislabs, aws, azure, gcp (vm); runpod, nebius-devlab (container); auto = cheapest with a key (never aws, azure or gcp)")
     c.add_argument("--gpu", metavar="SHAPE", help="GPU shape, e.g. H100 or H100x8 (see: labagent offer list)")
     c.add_argument("--notebooks", type=int, metavar="N", help="How many JupyterLabs (vm: default one per MIG slice)")
     c.add_argument("--mode", choices=("mig", "whole", "shared"), help="vm only: how JupyterLab gets the GPU. mig = one JupyterLab per MIG slice (default); whole = one on the whole VM; "

@@ -120,7 +120,7 @@ class GpuNotebooks(Kind):
     store = STORE_ID
     title = "GPU VM: one JupyterLab per GPU slice"
     summary = "A rented GPU VM; each MIG slice (or the whole VM) gets its own JupyterLab"
-    platforms = ("shadeform", "lambda", "nebius", "aws", "azure", "gcp")
+    platforms = ("shadeform", "lambda", "nebius", "jarvislabs", "aws", "azure", "gcp")
     skip_containers = True                  # mode mig and shared need Docker and root on a VM; the container kind turns this off
     cost_tier = "metered"
     default_name = "gpu"
@@ -132,7 +132,7 @@ class GpuNotebooks(Kind):
                                        "gpu-h100-sxm/1gpu-16vcpu-200gb (nebius: platform/preset), g6.xlarge (aws), Standard_NC4as_T4_v3 (azure), "
                                        "g2-standard-8 or n1-standard-8+t4 (gcp)"),
         Param("vendor", None, "shadeform only: the datacenter company behind the offer, e.g. scaleway. Leave out to list what is available"),
-        Param("region", None, "The region: on shadeform that vendor's, e.g. paris-france-1; on lambda e.g. us-west-3; on nebius the region of the project (NEBIUS_PROJECT_ID), e.g. eu-north1; "
+        Param("region", None, "The region: on shadeform that vendor's, e.g. paris-france-1; on lambda e.g. us-west-3; on jarvislabs IN1, IN2 or IN3; on nebius the region of the project (NEBIUS_PROJECT_ID), e.g. eu-north1; "
                             "on aws e.g. us-east-1, on azure e.g. eastus, on gcp a zone (us-east4-c) or a region (its cheapest zone). aws, azure and gcp default to "
                             "their command line tool's configured region"),
         Param("location", "", "Leave vendor and region out and set this instead: any | europe | north-america | asia-pacific. "

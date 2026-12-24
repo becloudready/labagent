@@ -141,7 +141,10 @@ def offers_text(cloud: str, offers: List[Offer], total: int, show_all: bool, s: 
     lines = [top, _table(rows, header, _painter(s) if s.on else None)]
     if total > len(offers):
         lines.append(f"\n{total - len(offers)} more not shown: narrow with --gpu, --gpus, --vendor, --region or --max-price, or raise --limit.")
-    first_i = next((i for i, o in enumerate(offers) if o.available), None)
+    def launchable(i: int, o: providers.Offer) -> bool:
+        cls = providers.PROVIDERS.get(clouds[i] if clouds else cloud)
+        return o.available and (o.kind != "container" or getattr(cls, "launch_containers", True))
+    first_i = next((i for i, o in enumerate(offers) if launchable(i, o)), None)
     first = offers[first_i] if first_i is not None else None
     if first:
         if clouds:
@@ -156,6 +159,9 @@ def offers_text(cloud: str, offers: List[Offer], total: int, show_all: bool, s: 
         if first.kind == "container":
             lines.append("\nNext, for the first available row (a container: no Docker or MIG, so one JupyterLab on the whole GPU):\n  "
                          + s(f"labagent instance create <name> {flags}", "cyan"))
+        elif key_list and not first.os_options:
+            lines.append(f"\nNext, for the first available row you can launch (ssh_key_id from `{keys}`):\n  "
+                         + s(f"labagent instance create <name> {flags} --param ssh_key_id=<id>", "cyan"))
         elif key_list:
             lines.append(f"\nNext, for the first available row (pick an os above; ssh_key_id from `{keys}`):\n  "
                          + s(f"labagent instance create <name> {flags} --param os=<image> --param ssh_key_id=<id>", "cyan"))
