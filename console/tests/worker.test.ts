@@ -189,6 +189,6 @@ describe('the labagent job document', () => {
     expect(r.envelope.status).toBe('ok');
     expect(readFileSync(join(seen, 'argv'), 'utf-8').trim()).toBe('instance create');
     const file = JSON.parse(readFileSync(join(seen, 'job.json'), 'utf-8'));
-    expect(file).toEqual({ run_id: 'r5', kind: 'vm', name: 'lab-5', params: {} });
+    expect(file).toEqual({ run_id: 'r5', kind: 'vm', name: 'lab-5', params: { app: 'jupyter' } });      // every console lab is a JupyterLab
   });
 });
