@@ -46,6 +46,8 @@ labagent instance create lab --cloud shadeform --gpu H100 --app jupyter --notebo
 labagent instance list                                             # what you created from this machine
 labagent instance show demo                                        # its address, ssh command, price and planned end
 labagent instance delete demo                                      # stops the billing
+labagent instance delete --expired --apply                         # every instance past its --ttl, on any cloud (without --apply: only lists them)
+labagent instance delete --all --cloud lambda --apply              # or all of them; --cohort NAME narrows it too
 ```
 
 Every command belongs to the resource it acts on: `instance`, `offer`, `cloud`, `ssh-key`. Add `--json` for machine-readable output, `--dry-run` to see the steps without renting anything.

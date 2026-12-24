@@ -136,6 +136,24 @@ def rows(now: Optional[datetime] = None, defaults: Optional[Dict[str, Dict[str, 
     return out
 
 
+def select(items: List[Dict[str, Any]], expired: bool = False, cloud: Optional[str] = None, cohort: Optional[str] = None,
+           grace_minutes: int = 0) -> List[Dict[str, Any]]:
+    """The rows (from `rows`) that `instance delete --all | --expired` acts on. --cloud and --cohort narrow it. An expired instance is one whose
+    TTL ran out at least `grace_minutes` ago; one with no TTL, or whose created time cannot be read, never expires."""
+    out = []
+    for r in items:
+        if cloud and r.get("cloud") != cloud:
+            continue
+        if cohort and r.get("cohort") != cohort:
+            continue
+        if expired:
+            ttl, elapsed = r.get("ttl_minutes"), r.get("elapsed_minutes")
+            if ttl is None or elapsed is None or elapsed - ttl < grace_minutes:
+                continue
+        out.append(r)
+    return out
+
+
 def table(items: List[Dict[str, Any]]) -> str:
     if not items:
         return "No instances recorded. Create one: labagent instance create NAME --cloud CLOUD --gpu H100"
