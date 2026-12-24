@@ -96,7 +96,7 @@ def home(tmp_path, monkeypatch):
 
 
 def launch_params(**kw):
-    return {"vendor": "massedcompute", "region": "desmoines-usa-1", "os": "ubuntu22.04_cuda13.0_shade_os", "ssh_key_id": "key-1", **kw}
+    return {"vendor": "massedcompute", "region": "desmoines-usa-1", "os": "ubuntu22.04_cuda13.0_shade_os", "ssh_key_id": "key-1", "app": "jupyter", **kw}
 
 
 class FakeSsh:
@@ -664,7 +664,7 @@ def rtx_types(monkeypatch):
 
 
 def rtx_params(**kw):
-    return {"instance_type": "RTX5090", "vendor": "example-cloud", "region": "eu-1", "os": "ubuntu22.04_cuda12.8_shade_os", "ssh_key_id": "key-1", **kw}
+    return {"instance_type": "RTX5090", "vendor": "example-cloud", "region": "eu-1", "os": "ubuntu22.04_cuda12.8_shade_os", "ssh_key_id": "key-1", "app": "jupyter", **kw}
 
 
 def test_mig_on_a_geforce_card_is_refused_before_anything_is_rented(home, monkeypatch):
@@ -762,3 +762,50 @@ def test_the_installer_script_knows_whole_mode():
     from labagent.kinds.vm import setup_script
     s = setup_script()
     assert 'whole) echo all' in s and 'PROFILE=$MODE' in s and 'x > c' in s
+
+
+# ---- app=none (the default): the VM and an ssh login, nothing installed ----
+
+def plain_params(**kw):
+    """No app: the default launch is a plain VM."""
+    p = launch_params(**kw)
+    p.pop("app")
+    return p
+
+
+class GpuSsh(FakeSsh):
+    def run(self, command, stdin=None, timeout=900):
+        if command.startswith("nvidia-smi --query-gpu=name"):
+            self.calls.append((command, stdin))
+            return 0, "NVIDIA H100 PCIe\nNVIDIA H100 PCIe\n", ""
+        return super().run(command, stdin, timeout)
+
+
+def test_plain_vm_rents_the_vm_logs_in_and_installs_nothing(home):
+    ssh, logs, api = GpuSsh(down_for=2), [], FakeShadeform()
+    env = run("create", api, params=plain_params(), ssh=ssh, log=logs.append)
+    assert env.status == "ok", env.to_dict()
+    assert [c for c in ssh.commands() if c not in ("true",)] == ["nvidia-smi --query-gpu=name --format=csv,noheader"]     # no installer, no Docker, no labs
+    st = load_state("gpu-notebooks", "t")
+    assert (st["app"], st["gpu"], st["gpu_count"]) == ("none", "NVIDIA H100 PCIe", 2) and "labs" not in st and "base_url" not in st
+    assert st["ssh_command"].endswith("shadeform@203.0.113.7") and not credentials_path("t").exists()
+    text = "\n".join(logs)
+    assert "GPU VM ready: 2 x NVIDIA H100 PCIe, ssh only" in text and "shadeform@203.0.113.7" in text and "JupyterLab ready" not in text
+    assert GpuNotebooks().outputs(st)["ssh_command"] == st["ssh_command"]
+    assert run("delete", api).status == "ok" and api.instances["inst-1"]["status"] == "deleting"
+
+
+def test_plain_vm_refuses_labs_and_dry_run_names_only_its_steps(home):
+    api = FakeShadeform()
+    env = run("create", api, params=launch_params(app="none", labs=2))
+    assert env.status == "failed" and "labs (--notebooks) is how many JupyterLabs" in json.dumps(env.to_dict()) and api.creates() == []
+    env = run("create", api, name="u", params=launch_params(app="none", mode="whole"))
+    assert env.status == "failed" and "mode=whole is how JupyterLab gets the GPU" in json.dumps(env.to_dict()) and api.creates() == []
+    dry = json.dumps(run_steps(GpuNotebooks(), "create", "t", plain_params(), dry_run=True, services={}).to_dict())
+    assert "Wait until ssh login works" in dry and "JupyterLab" not in dry.replace("no JupyterLab", "") and "MIG" not in dry
+
+
+def test_plain_vm_without_a_gpu_list_still_works_with_a_warning(home):
+    logs = []
+    assert run("create", FakeShadeform(), params=plain_params(), ssh=FakeSsh(), log=logs.append).status == "ok"
+    assert any("nvidia-smi gave no GPU list" in l for l in logs)

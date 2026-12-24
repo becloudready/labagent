@@ -224,3 +224,13 @@ def test_allow_rejects_an_unknown_tool_name_and_names_the_renamed_ones():
     assert p.returncode == 2 and "create, delete" in p.stderr
     p = subprocess.run([sys.executable, "-m", "labagent.cli", "mcp", "--allow", "launch"], input="", capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert p.returncode == 2 and "launch is now create" in p.stderr
+
+
+def test_app_maps_to_the_app_flag_and_is_checked():
+    argv = m.instance_argv("create", {"name": "box", "cloud": "shadeform", "gpu": "L4", "app": "jupyter", "mode": "whole"})
+    assert argv[argv.index("--app") + 1] == "jupyter" and "--mode" in argv
+    assert "--app" not in m.instance_argv("create", {"name": "box"})
+    with pytest.raises(m.ToolError, match="none or jupyter"):
+        m.instance_argv("create", {"name": "box", "app": "vscode"})
+    with pytest.raises(m.ToolError, match="mig, whole or shared"):
+        m.instance_argv("create", {"name": "box", "mode": "ssh"})

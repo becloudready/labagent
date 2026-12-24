@@ -21,7 +21,7 @@ from ..compute import providers
 
 STORE_ID = "gpu-notebooks-container"
 JUPYTER_PORT = 8888
-KEEP = ("cloud", "instance_type", "vendor", "region", "location", "max_price", "os", "ssh_key_id", "ssh_key_file", "keep_on_failure", "hours", "show_passwords")
+KEEP = ("app", "cloud", "instance_type", "vendor", "region", "location", "max_price", "os", "ssh_key_id", "ssh_key_file", "keep_on_failure", "hours", "show_passwords")
 REACHABLE = (200, 301, 302, 303, 401, 403)          # the page, a redirect to its login, or "log in first": Jupyter answered. 5xx and None: not yet
 
 
@@ -30,7 +30,9 @@ def _params() -> List[Param]:
     for p in GpuNotebooks.params:
         if p.name not in KEEP:
             continue
-        if p.name == "cloud":
+        if p.name == "app":
+            out.append(Param("app", "jupyter", "A container instance is the cloud's own JupyterLab, so this is always jupyter. For a plain GPU machine use a vm cloud"))
+        elif p.name == "cloud":
             out.append(Param("cloud", "runpod", "Whose API to call. Only clouds that start their own JupyterLab on a container they create: runpod, nebius-devlab (nebius means this one here). auto picks among those"))
         elif p.name == "os":
             out.append(Param("os", None, "The machine's Docker image. Default runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404 (RunPod's official images start JupyterLab)"))
@@ -81,6 +83,9 @@ class GpuNotebooksContainer(GpuNotebooks):
 
     def _check_lab_params(self, ctx: Context) -> int:
         p = ctx.params
+        if str(p.get("app") or "jupyter") != "jupyter":
+            raise StepError("a container instance is the cloud's own JupyterLab, so app must be jupyter. For a plain GPU machine with ssh, use a vm cloud "
+                            "(shadeform, lambda, nebius, aws, azure, gcp)")
         if p["location"] and p["location"] not in providers.LOCATIONS:
             raise StepError(f"location must be one of: {', '.join(providers.LOCATIONS)}")
         if p["show_passwords"] not in ("yes", "no"):

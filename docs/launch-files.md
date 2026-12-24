@@ -12,6 +12,7 @@ params:
   region: paris-france-1
   ssh_key_id: ${SHADEFORM_SSH_KEY_ID}
   hours: 4
+  app: jupyter          # without it the VM gets an ssh login only, nothing installed
   login_sudo: false
 ```
 

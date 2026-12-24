@@ -16,5 +16,6 @@ params:
   instance_type: gpu-h100-sxm/1gpu-16vcpu-200gb
   region: eu-north1               # the region of your Nebius project
   os: ubuntu24.04-cuda13.0
+  app: jupyter                    # labagent's default is a plain VM with ssh; this starts JupyterLab
   mode: mig
   ssh_key_file: ${SSH_KEY_FILE:-~/.labagent/keys/labagent_ed25519}

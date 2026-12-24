@@ -172,7 +172,7 @@ it('keeps unrelated rows alone', async () => {
 describe('the labagent job document', () => {
   it('turns a stored launch into `instance create` with the kind for the lab slug, and nothing console-only', () => {
     const j = labagentJob({ run_id: 'r1', command: 'launch', pack: 'gpu-notebooks', name: 'lab-1', params: { labs: 7 }, secrets_pubkey_pem: 'PEM' });
-    expect(j).toEqual({ verb: 'create', file: { run_id: 'r1', kind: 'vm', name: 'lab-1', params: { labs: 7 }, secrets_pubkey_pem: 'PEM' } });
+    expect(j).toEqual({ verb: 'create', file: { run_id: 'r1', kind: 'vm', name: 'lab-1', params: { app: 'jupyter', labs: 7 }, secrets_pubkey_pem: 'PEM' } });
     expect(labagentJob({ run_id: 'r2', command: 'destroy', pack: 'gpu-notebooks-container', name: 'lab-2', params: { cloud: 'runpod' } }))
       .toEqual({ verb: 'delete', file: { run_id: 'r2', kind: 'container', name: 'lab-2', params: { cloud: 'runpod' } } });
   });

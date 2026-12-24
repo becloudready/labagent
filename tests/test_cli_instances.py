@@ -241,3 +241,14 @@ def test_help_lists_only_the_resource_nouns(capsys):
     with pytest.raises(SystemExit):
         cli.main(["--help"])
     assert "{instance,offer,cloud,ssh-key,mcp}" in capsys.readouterr().out
+
+
+def test_app_flag_is_passed_on_and_app_none_refuses_jupyter_flags():
+    def ns(**kw):
+        base = {"param": [], "cloud": None, "gpu": None, "ttl": None, "mode": None, "notebooks": None, "app": None}
+        return type("A", (), {**base, **kw})()
+    assert cli._flags(ns(cloud="shadeform", gpu="L4")) == {"cloud": "shadeform", "gpu": "L4"}          # no app: the kind's default, a plain VM
+    assert cli._flags(ns(app="jupyter", mode="whole")) == {"mode": "whole", "app": "jupyter"}
+    for k, v in (("mode", "whole"), ("notebooks", 2)):
+        with pytest.raises(ValueError, match=f"--{k} is about JupyterLab"):
+            cli._flags(ns(app="none", **{k: v}))

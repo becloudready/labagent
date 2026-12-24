@@ -204,8 +204,8 @@ def test_a_failed_step_shows_a_cross_and_the_error_card(home, capsys):
 
 
 def test_shared_mode_titles_do_not_talk_about_slices(home):
-    shared = GpuNotebooks().deploy_steps(type("C", (), {"params": {"mode": "shared"}})())
-    mig = GpuNotebooks().deploy_steps(type("C", (), {"params": {"mode": "mig"}})())
+    shared = GpuNotebooks().deploy_steps(type("C", (), {"params": {"mode": "shared", "app": "jupyter"}})())
+    mig = GpuNotebooks().deploy_steps(type("C", (), {"params": {"mode": "mig", "app": "jupyter"}})())
     assert not any("slice" in s.title or "MIG slices" in s.title for s in shared)
     assert any("MIG slices" in s.title for s in mig)
 
@@ -235,7 +235,7 @@ def test_a_styled_terminal_run_prints_no_json_unless_asked(home, capsys, monkeyp
     tty_stdout(monkeypatch)
     assert cli.main(["instance", "create", "--kind", "vm", "t", "--dry-run", "--color", "always"]) == 0
     cap = capsys.readouterr()
-    assert cap.out == "" and "DRY RUN" in strip_ansi(cap.err) and "[7/7]" in strip_ansi(cap.err) and "add --json" in strip_ansi(cap.err)
+    assert cap.out == "" and "DRY RUN" in strip_ansi(cap.err) and "[4/4]" in strip_ansi(cap.err) and "add --json" in strip_ansi(cap.err)
     assert cli.main(["instance", "create", "--kind", "vm", "t", "--dry-run", "--color", "always", "--json"]) == 0
     cap = capsys.readouterr()
     assert json.loads(cap.out)["command"] == "create:vm"

@@ -16,6 +16,7 @@ params:
   instance_type: H100             # one GPU (H100x8 is eight); Lambda's own name gpu_1x_h100_pcie works too
   location: north-america         # cheapest available H100 there; or set region: us-west-3 to pin one
   # max_price: 4                  # most you will pay per hour, when picking by location
+  app: jupyter                    # labagent's default is a plain VM with ssh; this starts JupyterLab
   mode: mig                       # one hardware-isolated slice per lab: 7 labs on one H100
   # The private key to log in with. Set SSH_KEY_FILE, or the default below is used.
   ssh_key_file: ${SSH_KEY_FILE:-~/.labagent/keys/labagent_ed25519}

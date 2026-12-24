@@ -1,6 +1,6 @@
 # GPU instances: one JupyterLab per GPU slice (kind `vm`), or the cloud's own (kind `container`)
 
-Rent a GPU VM, split each GPU into NVIDIA MIG slices, and give every slice its own Docker container with JupyterLab. One `labagent instance create` prints a URL and a login for every lab. An H100 gives 7 isolated labs and an 8-GPU box 56: one per person on a team, in a class or at a hackathon.
+By default `labagent instance create` rents a GPU VM and prints its ssh command: nothing is installed on it. Add `--app jupyter` (in a file, `app: jupyter`) and it also splits each GPU into NVIDIA MIG slices and gives every slice its own Docker container with JupyterLab, then prints a URL and a login for every lab. `--mode` and `--notebooks` apply only with `--app jupyter`. An H100 gives 7 isolated labs and an 8-GPU box 56: one per person on a team, in a class or at a hackathon.
 
 ```bash
 # one-time: put your key in ~/.labagent/credentials (chmod 600), or export SHADEFORM_API_KEY
@@ -8,8 +8,8 @@ Rent a GPU VM, split each GPU into NVIDIA MIG slices, and give every slice its o
 #   <your api key>
 # one-time: make a key just for launches (kept apart from ~/.ssh) and add its public half to your Shadeform account
 labagent ssh-key add --cloud all --name labagent             # ONE key for every cloud that has an API key set
-labagent instance create nvidia-h100-hackathon --dry-run
-labagent instance create nvidia-h100-hackathon \
+labagent instance create nvidia-h100-hackathon --app jupyter --dry-run
+labagent instance create nvidia-h100-hackathon --app jupyter \
     --cloud shadeform --param vendor=scaleway --param region=paris-france-1 \
     --param os=ubuntu24.04_cuda13.0_shade_os
 labagent instance delete nvidia-h100-hackathon
@@ -46,7 +46,7 @@ On a VM (kind `vm`) pick how the GPUs are used with `--mode` (the same as `--par
 | `shared` | Several labs share a GPU with no isolation (GPUs without MIG, such as the RTX 5090) | Small groups on a card that cannot be split |
 
 ```bash
-labagent instance create solo --cloud shadeform --gpu H100 --mode whole --param vendor=<vendor> --param region=<region>
+labagent instance create solo --cloud shadeform --gpu H100 --app jupyter --mode whole --param vendor=<vendor> --param region=<region>
 ```
 
 `whole` is always one lab: `labs` must be left out or 1. MIG is left off (a VM that has it on is refused), and it works on GPUs without MIG too. `offer list` prints this choice under each VM launch hint. Containers (RunPod, Nebius Devlab) are always one JupyterLab on the whole GPU, see below. Not yet run on a real VM: the `whole` mode is covered by tests with a fake VM only.
@@ -148,7 +148,7 @@ Find what is available and what it costs with `labagent offer list --cloud shade
 **RTX 5090 and other GPUs without MIG.** A 5090 has 32 GB and no MIG. `mode=mig` is refused before anything is rented. `mode=shared` starts `labs` containers that each see the whole GPU, taken in turn when there are several GPUs. There is **no isolation**: no memory limit and no fair share, so one learner who loads a large model can make everyone else's notebook fail with an out-of-memory error. Keep `labs` small (4 labs is about 8 GB each if everyone behaves) and tell learners to size their work, for example `torch.cuda.set_per_process_memory_fraction(0.25)`. Use `mig` when learners must not affect each other.
 
 ```bash
-labagent instance create rtx-workshop --gpu RTX5090 --param vendor=<vendor> --param region=<region> \
+labagent instance create rtx-workshop --gpu RTX5090 --app jupyter --param vendor=<vendor> --param region=<region> \
     --param os=<os from labagent offer list> --param mode=shared --param labs=4
 ```
 

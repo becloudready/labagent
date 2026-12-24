@@ -39,7 +39,7 @@ class Api(FakeShadeform):
 
 
 def params(**kw):
-    return {"instance_type": "H100", "location": "europe", "ssh_key_id": "key-1", "login_user": "", **kw}
+    return {"instance_type": "H100", "location": "europe", "ssh_key_id": "key-1", "login_user": "", "app": "jupyter", **kw}
 
 
 def launch(api, name="t", given=None, **extra):
