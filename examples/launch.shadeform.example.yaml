@@ -18,5 +18,6 @@ params:
   instance_type: H100
   location: any                   # the cheapest available H100 on any provider behind Shadeform; or set vendor: and region: to pin one
   # max_price: 4                  # most you will pay per hour
+  app: jupyter                    # labagent's default is a plain VM with ssh; this starts JupyterLab
   mode: mig
   ssh_key_file: ${SSH_KEY_FILE:-~/.labagent/keys/labagent_ed25519}

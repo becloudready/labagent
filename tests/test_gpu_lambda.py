@@ -122,7 +122,7 @@ def prov(api=None):
 
 
 def pack_params(**kw):
-    return {"cloud": "lambda", "instance_type": "H100", "region": "us-west-3", "ssh_key_id": "k1", **kw}
+    return {"cloud": "lambda", "instance_type": "H100", "region": "us-west-3", "ssh_key_id": "k1", "app": "jupyter", **kw}
 
 
 def lrun(action, api, name="t", params=None, log=None, **extra):

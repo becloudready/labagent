@@ -46,6 +46,9 @@ INSTALL_DIR = "/opt/labagent"
 SCRIPT = f"{INSTALL_DIR}/start-labs.sh"
 
 
+APPS = ("none", "jupyter")          # what a vm instance installs: nothing (the default), or JupyterLab
+
+
 def host_name(name: str) -> str:
     return ("labagent-" + re.sub(r"[^A-Za-z0-9_-]+", "-", name).strip("-"))[:50]
 
@@ -150,7 +153,9 @@ class GpuNotebooks(Kind):
                           "and you must run delete"),
         Param("mode", "mig", "mig: split each GPU into hardware-isolated MIG slices, one JupyterLab per slice (H100, H200, A100). "
                              "whole: no split, ONE JupyterLab that sees every GPU of the VM. "
-                             "shared: several labs share the whole GPU with no isolation, for GPUs without MIG such as the RTX 5090 (needs labs)"),
+                             "shared: several labs share the whole GPU with no isolation, for GPUs without MIG such as the RTX 5090 (needs labs). Only with app=jupyter"),
+        Param("app", "none", "What to install on the VM. none (the default): nothing, the GPU VM and an ssh login only. "
+                             "jupyter: JupyterLab, laid out by mode and labs, behind HTTPS"),
         Param("mig_profile", "auto", "mig only. MIG slice size. auto = the smallest the GPU offers (1g.10gb on H100 and A100 80GB, 1g.5gb on A100 40GB). "
                                  "Others: 1g.20gb, 2g.20gb, 3g.40gb"),
         Param("labs", 0, "How many labs to start (mig: 0 = one per slice. shared: required, spread over the GPUs). At most 99)"),
@@ -165,7 +170,7 @@ class GpuNotebooks(Kind):
     ]
     output_keys = ("cloud", "host_name", "host_id", "vendor", "region", "ip", "ssh_user", "ssh_port", "hourly_cents", "expires_utc", "gpu", "gpu_count", "mode", "profile", "slices",
                    "domain", "base_url", "credentials_file", "public_ok", "hostname", "login_user", "login_file",
-                   "ssh_key_id", "ssh_key_name", "ssh_key_fingerprint", "ssh_key_verified", "auto_delete")
+                   "ssh_key_id", "ssh_key_name", "ssh_key_fingerprint", "ssh_key_verified", "auto_delete", "app", "ssh_command")
 
     def services(self, profile):
         return {"provider": _LazyProviders(), "ssh": SshRunner}
@@ -191,10 +196,17 @@ class GpuNotebooks(Kind):
                         region=p["region"] or st.get("region"), os_image=p["os"] or st.get("os"), ssh_key_id=p["ssh_key_id"] or st.get("ssh_key_id"), hours=hours,
                         tags=["labagent", host_tag(ctx.name)], ssh_public_key=st.get("ssh_public_key"))
 
+    @staticmethod
+    def _jupyter(ctx: Context) -> bool:
+        """app=jupyter installs JupyterLab. Otherwise (the default) the VM and an ssh login only, nothing installed."""
+        return str(ctx.params.get("app") or "none") == "jupyter"
+
     def _check_lab_params(self, ctx: Context) -> int:
         p = ctx.params
         if p["mode"] not in ("mig", "shared", "whole"):
             raise StepError("mode must be mig (split into slices), whole (one JupyterLab on the whole VM) or shared")
+        if str(p.get("app") or "none") not in APPS:
+            raise StepError(f"app must be {' or '.join(APPS)}")
         if p["location"] and p["location"] not in providers.LOCATIONS:
             raise StepError(f"location must be one of: {', '.join(providers.LOCATIONS)}")
         if not re.fullmatch(r"[0-9a-z.+]+", str(p["mig_profile"])):
@@ -224,6 +236,12 @@ class GpuNotebooks(Kind):
             raise StepError("labs must be a whole number")
         if not 0 <= n <= MAX_LABS:
             raise StepError(f"labs must be between 0 and {MAX_LABS}")
+        if not self._jupyter(ctx):
+            if n > 0:
+                raise StepError("labs (--notebooks) is how many JupyterLabs to start: add app=jupyter (--app jupyter), or leave it out for a plain VM")
+            if p["mode"] != "mig":
+                raise StepError(f"mode={p['mode']} is how JupyterLab gets the GPU: add app=jupyter (--app jupyter), or leave it out for a plain VM")
+            return 0
         if p["mode"] == "whole":
             if n > 1:
                 raise StepError("mode=whole is one JupyterLab on the whole VM, so labs must be 1 or left out. For several labs use mode=mig (slices) or mode=shared")
@@ -394,6 +412,11 @@ class GpuNotebooks(Kind):
     # ---- launch ----
     def deploy_steps(self, ctx: Context) -> List[Step]:
         shared, whole = ctx.params.get("mode") == "shared", ctx.params.get("mode") == "whole"
+        if not self._jupyter(ctx):                          # the machine only: nothing is installed on it
+            return [Step("preflight", "Check the offer (read only, nothing is created)", self._preflight, check=lambda c: bool(c.state.get("host_id"))),
+                    Step("host", "Create the GPU VM and wait until it is active", self._host, check=self._host_ready),
+                    Step("login", "Wait until ssh login works and read the GPUs (nothing is installed)", self._login),
+                    Step("report", "Print the ssh command", self._report_ssh)]
         return [Step("preflight", "Check the offer (read only, nothing is created)", self._preflight, check=lambda c: bool(c.state.get("host_id"))),
                 Step("host", "Create the GPU VM and wait until it is active", self._host, check=self._host_ready),
                 Step("setup", "Install the lab installer on the VM (no MIG: one JupyterLab gets the whole VM)" if whole
@@ -480,14 +503,14 @@ class GpuNotebooks(Kind):
                 ctx.state.update(picked)
         spec = self._spec(ctx)
         info = prov.validate(spec)
-        if ctx.params.get("mode") == "mig" and info.get("gpu_type") in NO_MIG:
+        if self._jupyter(ctx) and ctx.params.get("mode") == "mig" and info.get("gpu_type") in NO_MIG:
             raise StepError(f"{info['gpu_type']} has no MIG, so it cannot be split into isolated slices. To put several labs on it anyway, "
                             "with no isolation between them, set mode=shared and labs=N")
         ending = (f"deleted by the cloud after {spec.hours} h" if prov.auto_delete else
                   f"NOT deleted by {self._cloud(ctx)} (it has no such setting): it bills until you run `labagent instance delete {ctx.name}`")
         ctx.log(f"  {self._cloud(ctx)}: {spec.instance_type} from {spec.vendor or self._cloud(ctx)} in {spec.region} at ${info['hourly_cents'] / 100:.2f}/h, "
                 + ending)
-        if ctx.params.get("mode") == "shared":
+        if self._jupyter(ctx) and ctx.params.get("mode") == "shared":
             ctx.log(f"  warning: shared mode. {ctx.params['labs']} labs will share each GPU's memory with NO isolation: one lab can use it all "
                     "and make the others fail with out-of-memory errors")
         return {"cloud": self._cloud(ctx), "host_name": spec.name, "hourly_cents": info["hourly_cents"], "auto_delete": bool(prov.auto_delete),
@@ -552,23 +575,55 @@ class GpuNotebooks(Kind):
                 raise StepError("the VM is not active yet after 20 minutes. Run launch again to keep waiting, or destroy to release it")
             sleep(POLL_S)
 
-    def _setup(self, ctx: Context):
-        wanted = self._check_lab_params(ctx)
+    def _wait_ssh(self, ctx: Context, runner) -> None:
         p = ctx.params
-        runner = self._runner(ctx)
-        ctx.mem.setdefault("tokens", {})
         sleep = ctx.services.get("sleep", time.sleep)
         clock = ctx.services.get("clock", time.monotonic)
         deadline = clock() + WAIT_SSH_S
         while True:                                         # the VM is "active" a little before sshd answers
             rc, _, err = runner.run("true", timeout=60)
             if rc == 0:
-                break
+                return
             if clock() > deadline:
                 raise StepError("cannot log in to the VM over ssh. Is ssh_key_file the private half of ssh_key_id "
                                 f"({ctx.state.get('ssh_key_name') or p['ssh_key_id']}, {ctx.state.get('ssh_key_fingerprint') or 'fingerprint unknown'})? "
                                 f"Last error: {(err or '').strip().splitlines()[-1:] or ['none']}")
             sleep(POLL_S)
+
+    def _login(self, ctx: Context):
+        """app=none: log in once to prove the key works, and read the GPU names. Nothing is installed or changed on the VM."""
+        self._check_lab_params(ctx)
+        runner = self._runner(ctx)
+        self._wait_ssh(ctx, runner)
+        rc, out, _ = runner.run("nvidia-smi --query-gpu=name --format=csv,noheader", timeout=60)
+        names = [l.strip() for l in (out or "").splitlines() if l.strip()] if rc == 0 else []
+        if not names:
+            ctx.log("  warning: nvidia-smi gave no GPU list over ssh. The VM may still be loading its driver, or its image has none")
+        return {"app": "none", "gpu": names[0] if names else "", "gpu_count": len(names)}
+
+    def _report_ssh(self, ctx: Context):
+        st, p = ctx.state, ctx.params
+        key = self._key_file(ctx)
+        cmd = (f"ssh{' -i ' + shlex.quote(key) if key else ''}{' -p ' + str(st['ssh_port']) if st.get('ssh_port') not in (None, 22) else ''} "
+               f"{st.get('ssh_user') or 'root'}@{st['ip']}")
+        gpu = f"{st.get('gpu_count') or '?'} x {st.get('gpu') or 'GPU'}" if st.get("gpu") else "GPU (not read)"
+        when = f"at about {st['expires_utc']}" if st.get("expires_utc") else f"after the {p['hours']} hours you set"
+        ending = (f"deleted automatically {when}. Stop it sooner: labagent instance delete {ctx.name}" if st.get("auto_delete", True) else
+                  f"NOT deleted automatically: it bills until you run: labagent instance delete {ctx.name}  (planned end {when})")
+        ctx.log("")
+        ctx.log(f"GPU VM ready: {gpu}, ssh only (nothing installed; add --app jupyter for JupyterLab)")
+        ctx.log(f"VM {st['ip']} ({self._cloud(ctx)}), {ending}")
+        ctx.log("")
+        ctx.log(f"  {cmd}")
+        ctx.log("")
+        return {"ready": True, "ssh_command": cmd}
+
+    def _setup(self, ctx: Context):
+        wanted = self._check_lab_params(ctx)
+        p = ctx.params
+        runner = self._runner(ctx)
+        ctx.mem.setdefault("tokens", {})
+        self._wait_ssh(ctx, runner)
         home = self._remote(ctx, runner, "echo $HOME", "reading the home directory").strip()
         domain = p["domain"] or default_domain(ctx.state["ip"])
         hostname = p["hostname"] or default_hostname(ctx.name)

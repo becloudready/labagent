@@ -1,6 +1,7 @@
 """labagent: rent GPU instances with JupyterLab on them, from several clouds. Every verb belongs to the resource it acts on.
 
-    labagent instance create NAME --cloud shadeform --gpu H100 --notebooks 7 --ttl 2h
+    labagent instance create NAME --cloud shadeform --gpu H100 --ttl 2h                              (a GPU VM and its ssh command)
+    labagent instance create NAME --cloud shadeform --gpu H100 --app jupyter --notebooks 7 --ttl 2h  (and 7 JupyterLabs)
     labagent instance list | show NAME | delete NAME | kinds
     labagent offer list --gpu H100 --gpus 8
     labagent cloud list
@@ -66,6 +67,12 @@ def _flags(args) -> Dict[str, Any]:
         v = getattr(args, k, None)
         if v not in (None, ""):
             given[k] = str(v)
+    if getattr(args, "app", None):
+        given["app"] = args.app
+    if getattr(args, "app", None) == "none":
+        for k in ("mode", "notebooks"):
+            if k in given:
+                raise ValueError(f"--{k} is about JupyterLab, so it needs --app jupyter")
     return given
 
 
@@ -267,15 +274,17 @@ def parser() -> argparse.ArgumentParser:
 
     inst = sub.add_parser("instance", help="GPU instances: create, list, show, delete")
     iv = inst.add_subparsers(dest="verb", required=True, metavar="{create,list,show,delete,kinds}")
-    c = iv.add_parser("create", help="Rent a GPU machine and start JupyterLab on it (idempotent: run it again to resume)")
+    c = iv.add_parser("create", help="Rent a GPU machine with an ssh login; --app jupyter also starts JupyterLab (idempotent: run it again to resume)")
     c.add_argument("name", nargs="?", help="Instance name: lower-case letters, digits and dashes. Default: the kind's default (gpu)")
     c.add_argument("-f", "--file", metavar="FILE", help="YAML instance file with kind, name, cohort and params. Flags win over it")
     c.add_argument("--kind", help="vm (one JupyterLab per GPU slice, on a VM) or container (the cloud's own JupyterLab). Default: the cloud decides")
     c.add_argument("--cloud", metavar="CLOUD", help="shadeform, lambda, nebius, jarvislabs, aws, azure, gcp (vm); runpod, nebius-devlab (container); auto = cheapest with a key (never aws, azure or gcp)")
     c.add_argument("--gpu", metavar="SHAPE", help="GPU shape, e.g. H100 or H100x8 (see: labagent offer list)")
     c.add_argument("--notebooks", type=int, metavar="N", help="How many JupyterLabs (vm: default one per MIG slice)")
-    c.add_argument("--mode", choices=("mig", "whole", "shared"), help="vm only: mig = one JupyterLab per MIG slice (default); whole = one on the whole VM; "
+    c.add_argument("--mode", choices=("mig", "whole", "shared"), help="vm only: how JupyterLab gets the GPU. mig = one JupyterLab per MIG slice (default); whole = one on the whole VM; "
                                                                       "shared = several share a GPU with no isolation")
+    c.add_argument("--app", choices=("none", "jupyter"), help="What to install. vm: none (default) = the GPU VM and an ssh login only; jupyter = JupyterLab "
+                                                         "(then --mode and --notebooks apply). container: always the cloud's own jupyter")
     c.add_argument("--ttl", metavar="DURATION", help="Planned lifetime, e.g. 90m, 2h, 1d. Only shadeform deletes the machine itself at that time: "
                                                      "elsewhere it is a planned end and you must run delete")
     c.add_argument("--cohort", metavar="NAME", help="The group this machine is for. Only recorded (instance list --json), for a console")

@@ -37,7 +37,9 @@ export function labagentJob(doc: JobDoc): { verb: 'create' | 'delete'; file: Rec
   const verb = doc.command === 'launch' ? 'create' : doc.command === 'destroy' ? 'delete' : null;
   if (!verb) return { error: `labagent has no ${String(doc.command).slice(0, 40)} command: only instances are created and deleted` };
   if (!doc.pack) return { error: 'the job names no lab' };
-  const file: Record<string, unknown> = { run_id: doc.run_id, kind: LAB_KIND[doc.pack] ?? doc.pack, name: doc.name, params: doc.params ?? {} };
+  // Every console lab is a JupyterLab, and labagent's own default is a plain VM (app none): a launch asks for jupyter unless the job says otherwise.
+  const params = verb === 'create' ? { app: 'jupyter', ...(doc.params ?? {}) } : (doc.params ?? {});
+  const file: Record<string, unknown> = { run_id: doc.run_id, kind: LAB_KIND[doc.pack] ?? doc.pack, name: doc.name, params };
   if (doc.mode) file.mode = doc.mode;
   if (doc.secrets_pubkey_pem) file.secrets_pubkey_pem = doc.secrets_pubkey_pem;
   return { verb, file };

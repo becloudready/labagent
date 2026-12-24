@@ -41,9 +41,10 @@ pip install labagent
 ```bash
 labagent offer list --gpu H100                                     # what you can rent right now, every cloud with an API key, cheapest first
 labagent ssh-key add --cloud all --name labagent                   # one-time: one SSH key for every cloud
-labagent instance create demo --cloud shadeform --gpu H100 --notebooks 7 --ttl 2h
+labagent instance create demo --cloud shadeform --gpu H100 --ttl 2h   # a GPU VM and its ssh command, nothing installed
+labagent instance create lab --cloud shadeform --gpu H100 --app jupyter --notebooks 7 --ttl 2h   # or 7 JupyterLabs, one per MIG slice
 labagent instance list                                             # what you created from this machine
-labagent instance show demo                                        # its URL, address, price and planned end
+labagent instance show demo                                        # its address, ssh command, price and planned end
 labagent instance delete demo                                      # stops the billing
 ```
 
@@ -51,7 +52,7 @@ Every command belongs to the resource it acts on: `instance`, `offer`, `cloud`, 
 
 | Kind | What you get | Clouds |
 |---|---|---|
-| `vm` | A rented GPU VM; each MIG slice (or the whole VM) gets its own JupyterLab. [Guide](docs/gpu-notebooks.md) | Shadeform, Lambda, Nebius, JarvisLabs, AWS, Azure, Google Cloud |
+| `vm` | A rented GPU VM with an ssh login, nothing installed. With `--app jupyter`, each MIG slice (or the whole VM) gets its own JupyterLab. [Guide](docs/gpu-notebooks.md) | Shadeform, Lambda, Nebius, JarvisLabs, AWS, Azure, Google Cloud |
 | `container` | A rented GPU pod with the cloud's own JupyterLab and URL | RunPod, Nebius Devlab |
 
 The cloud picks the kind; `--kind` is only needed to override it. Prices and SSH keys: [docs/compute.md](docs/compute.md).
@@ -79,7 +80,7 @@ It runs on one machine next to labagent, in Docker: `cd console && cp labagent.e
 Put the instance in one YAML file ([examples](examples/), [format](docs/launch-files.md)), create it before the session and delete it after, so you pay only for the hours used:
 
 ```bash
-labagent instance create -f workshop.yaml    # one JupyterLab per GPU slice
+labagent instance create -f workshop.yaml    # app: jupyter in the file: one JupyterLab per GPU slice
 labagent instance delete <name>              # the name: in workshop.yaml; removes everything create made
 ```
 

@@ -129,6 +129,11 @@ def instance_argv(verb: str, args: Dict[str, Any]) -> List[str]:
             if mode not in ("mig", "whole", "shared"):
                 raise ToolError("'mode' must be mig, whole or shared")
             out += ["--mode", mode]
+        app = args.get("app")
+        if app is not None:
+            if app not in ("none", "jupyter"):
+                raise ToolError("'app' must be none or jupyter")
+            out += ["--app", app]
         ttl = _word(args, "ttl", TTL_RE)
         if ttl:
             out += ["--ttl", ttl]
@@ -163,8 +168,9 @@ _CREATE_PROPS = {
     "kind": {"type": "string", "enum": ["vm", "container"], "description": "vm: one JupyterLab per GPU slice on a rented VM. container: the cloud's own JupyterLab on a pod. Default: the cloud decides"},
     "cloud": dict(_S, description="Cloud id from list_clouds, e.g. shadeform, lambda, runpod, or auto"),
     "gpu": dict(_S, description="Shape, e.g. H100 or H100x8 (the instance_type of an offer from list_offers)"),
-    "notebooks": {"type": "integer", "minimum": 1, "maximum": 99, "description": "vm: how many JupyterLabs (default one per MIG slice)"},
-    "mode": {"type": "string", "enum": ["mig", "whole", "shared"], "description": "vm only: mig (one JupyterLab per GPU slice), whole or shared"},
+    "notebooks": {"type": "integer", "minimum": 1, "maximum": 99, "description": "vm with app jupyter: how many JupyterLabs (default one per MIG slice)"},
+    "mode": {"type": "string", "enum": ["mig", "whole", "shared"], "description": "vm with app jupyter only: how JupyterLab gets the GPU: mig (one JupyterLab per GPU slice), whole or shared"},
+    "app": {"type": "string", "enum": ["none", "jupyter"], "description": "What to install. vm: none (default) = the GPU VM and an ssh login only; jupyter = JupyterLab (then mode and notebooks apply). container: always jupyter"},
     "ttl": dict(_S, description="Planned lifetime, e.g. 90m, 2h, 1d. Only some clouds delete the machine themselves at that point"),
     "params": {"type": "object", "description": "Other settings by name (list_instance_kinds with a kind shows them), e.g. vendor, region",
                "additionalProperties": {"type": ["string", "number", "boolean"]}},

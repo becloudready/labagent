@@ -1,6 +1,6 @@
 """The kinds of instance labagent can create. Each is a `labagent.engine.Kind`.
 
-    vm         a rented GPU VM, one JupyterLab per GPU slice (or one on the whole VM): shadeform, lambda, nebius, jarvislabs, aws, azure, gcp
+    vm         a rented GPU VM with ssh; with app=jupyter, one JupyterLab per GPU slice (or the whole VM): shadeform, lambda, nebius, jarvislabs, aws, azure, gcp
     container  a rented GPU pod with the cloud's own JupyterLab: runpod, nebius-devlab
 """
 from __future__ import annotations
