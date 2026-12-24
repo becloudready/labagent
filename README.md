@@ -1,6 +1,6 @@
 # labagent
 
-Launch a GPU Sanxbox on any cloud with one command.
+Open-source CLI to launch a disposable GPU sandbox on any cloud.
 
 [![PyPI](https://img.shields.io/pypi/v/labagent)](https://pypi.org/project/labagent/)
 [![Python](https://img.shields.io/pypi/pyversions/labagent)](https://pypi.org/project/labagent/)
