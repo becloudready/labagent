@@ -7,10 +7,16 @@ Open-source CLI to launch GPU sandbox on any cloud.
 [![CI](https://github.com/labagent-dev/labagent/actions/workflows/ci.yml/badge.svg)](https://github.com/labagent-dev/labagent/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-labagent finds live GPU offers across clouds, rents the cheapest one that fits, and gives you JupyterLab or SSH. When you're done, one command deletes everything it created, so billing stops.
+**Your compute. Your clouds. One command.**
+
+labagent launches GPUs in your own cloud accounts, with your keys, and deletes them when you're done. Move to another cloud by changing one flag. No platform to run, no lock-in.
+
+**GPU clouds:** [plug in your API](https://labagent.dev/providers) and labagent developers can launch on you with the same command.
+
+labagent finds the GPUs you can launch right now across clouds, rents the cheapest one that fits, and gives you JupyterLab or SSH. When you're done, one command deletes everything it created, so billing stops.
 
 - One CLI for RunPod, Lambda, Nebius, Shadeform, JarvisLabs, AWS, Azure and Google Cloud
-- Live offers from every cloud you have a key for, cheapest first
+- Live GPU availability and prices from every cloud you have a key for, cheapest first
 - One SSH key for every cloud
 - Auto-delete timer (`--ttl`) on Shadeform, AWS and Google Cloud, so a forgotten GPU doesn't run all weekend. On RunPod, Lambda, Nebius and Azure it sets a planned end and you run `labagent instance delete`
 - Split one H100 into up to 7 isolated GPUs with MIG
