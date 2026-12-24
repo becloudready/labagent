@@ -171,3 +171,12 @@ def test_rejected_key_is_a_clear_error():
         raise ApiError(401, "{}")
     with pytest.raises(ComputeError, match="rejected the API key.*JL_API_KEY"):
         JarvislabsProvider(http=http).ssh_keys()
+
+
+def test_the_next_step_hint_skips_containers_it_cannot_launch():
+    from labagent.compute.cli import offers_text
+    offers = prov().offers(OfferQuery())                    # the cheapest row is a container
+    text = offers_text("jarvislabs", offers, len(offers), False)
+    hint = text.split("Next,")[1]
+    assert "--gpu H100" in hint and "region=IN2" in hint and "os=" not in hint and "ssh_key_id=<id>" in hint
+    assert JarvislabsProvider.launch_containers is False and providers.Provider.launch_containers is True

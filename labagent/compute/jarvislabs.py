@@ -108,6 +108,7 @@ class JarvislabsProvider(Provider):
     env_var = "JL_API_KEY"                          # the name JarvisLabs's own SDK and CLI read
     key_file = "jarvislabs_api_key"
     auto_delete = False
+    launch_containers = False                       # its containers carry JarvisLabs's own Jupyter login: listed, never launched
     auto_pick = False                               # not proven on a live account yet: used only when named with --cloud jarvislabs
 
     def __init__(self, api_key: Optional[str] = None, http=None):
