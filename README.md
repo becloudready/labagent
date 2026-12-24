@@ -1,13 +1,11 @@
 # labagent
 
-Open-source CLI to launch a disposable GPU sandbox on any cloud.
+Open-source CLI to launch GPU sandbox on any cloud.
 
 [![PyPI](https://img.shields.io/pypi/v/labagent)](https://pypi.org/project/labagent/)
 [![Python](https://img.shields.io/pypi/pyversions/labagent)](https://pypi.org/project/labagent/)
 [![CI](https://github.com/labagent-dev/labagent/actions/workflows/ci.yml/badge.svg)](https://github.com/labagent-dev/labagent/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
-
-Website: [labagent.dev](https://labagent.dev)
 
 labagent finds live GPU offers across clouds, rents the cheapest one that fits, and gives you JupyterLab or SSH. When you're done, one command deletes everything it created, so billing stops.
 
