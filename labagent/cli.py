@@ -106,6 +106,61 @@ def _delete_target(name: str, given: Dict[str, Any], kind_id: Optional[str] = No
     return kind, {**saved, **given}
 
 
+def _stored_for_create(name: str):
+    """_stored, but a record that cannot be read never stops a create: the state file alone still says what was built."""
+    from . import instances, kinds
+    from .engine import state_path
+    try:
+        return _stored(name)
+    except instances.InstanceError:
+        for k in kinds.all_kinds().values():
+            if state_path(k.store, name).exists():
+                return k, {}
+        return None, {}
+
+
+# The settings that decide what machine an instance is. A rerun of create may resume it, never turn it into another one.
+IDENTITY = ("cloud", "gpu", "instance_type", "vendor", "region", "location", "os", "app", "mode", "notebooks", "labs", "ttl", "hours")
+
+
+def _same_machine(kind, old_kind, name: str, saved: Dict[str, Any], now: Dict[str, Any]) -> None:
+    """Refuse a rerun of `create NAME` whose settings differ from the machine NAME already is. Before anything was rented, any change is
+    fine (the create starts over). Raises ValueError naming what differs and how to get the new machine."""
+    from . import instances
+    from .engine import load_state
+    built_kind = old_kind or kind
+    st = load_state(built_kind.store, name)
+    if not st.get("host_id"):
+        return                                              # nothing rented yet: the new settings simply apply
+    if old_kind and old_kind.id != kind.id:
+        raise ValueError(f"instance {name} already exists as a {old_kind.id} instance, not {kind.id}. "
+                         f"To replace it, delete it first: labagent instance delete {name}, or use another name")
+
+    def same(k: str, a: Any, b: Any) -> bool:
+        if k == "ttl":
+            try:
+                return instances.parse_ttl(a) == instances.parse_ttl(b)
+            except instances.InstanceError:
+                return False
+        return str(a).strip().lower() == str(b).strip().lower()
+
+    changed = {k: (saved[k], now[k]) for k in IDENTITY if k in now and k in saved and not same(k, saved[k], now[k])}
+    defaults = {p.name: p.default for p in kind.params}
+    if "app" in defaults:                                   # what the machine has on it, from its state: JupyterLab once labs were started
+        built_app = "jupyter" if st.get("labs") else st.get("app")
+        want_app = now.get("app", saved.get("app", defaults["app"]))
+        if built_app and str(want_app) != str(built_app):
+            changed["app"] = (built_app, want_app)
+        if built_app == "jupyter" and st.get("mode") and "mode" in defaults:
+            want_mode = now.get("mode", saved.get("mode", st["mode"]))
+            if str(want_mode) != str(st["mode"]):
+                changed["mode"] = (st["mode"], want_mode)
+    if changed:
+        what = ", ".join(f"{k}={old} (this run: {new})" for k, (old, new) in changed.items())
+        raise ValueError(f"instance {name} already exists with {what}. A rerun resumes the same machine and cannot change it. "
+                         f"To get the new one, delete it first: labagent instance delete {name}, or use another name")
+
+
 def _instance_run(args) -> int:
     """create and delete: one instance, by name, through the step engine."""
     from . import instances, kinds, spec as spec_mod
@@ -114,12 +169,18 @@ def _instance_run(args) -> int:
     try:
         if action == "create":
             spec = spec_mod.load(args.file) if args.file else {"kind": None, "name": None, "cohort": None, "params": {}}
-            given = {**spec["params"], **_flags(args)}
+            now = {**spec["params"], **_flags(args)}
             if args.kind and spec["kind"] and args.kind != spec["kind"]:
                 raise ValueError(f"{args.file} is for a {spec['kind']} instance, not {args.kind}")
-            kind_id = args.kind or spec["kind"]
-            kind = kinds.get(kind_id) if kind_id else kinds.for_cloud(given.get("cloud"))
-            name = args.name or spec["name"] or kind.default_name
+            name = args.name or spec["name"]
+            old_kind, saved = _stored_for_create(name) if name else (None, {})
+            kind_id = args.kind or spec["kind"] or (old_kind.id if old_kind and "cloud" not in now else None)
+            kind = kinds.get(kind_id) if kind_id else kinds.for_cloud(now.get("cloud") or saved.get("cloud"))
+            if not name:
+                name = kind.default_name
+                old_kind, saved = _stored_for_create(name)
+            _same_machine(kind, old_kind, name, saved, now)
+            given = {**saved, **now}                           # a rerun keeps what the first create set (ttl, app, vendor ...)
             cohort = spec_mod.cohort_name(args.cohort, "--cohort") or spec["cohort"]
         else:
             name = args.name
