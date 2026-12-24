@@ -577,7 +577,7 @@ def test_the_token_never_reaches_state_envelope_logs_or_errors(home, monkeypatch
 
 def test_the_pack_offers_nebius_as_a_platform_and_names_its_shapes_and_region():
     pack = GpuNotebooks()
-    assert pack.platforms == ("shadeform", "lambda", "nebius", "aws", "azure", "gcp")
+    assert pack.platforms == ("shadeform", "lambda", "nebius", "jarvislabs", "aws", "azure", "gcp")
     params = {p.name: p for p in pack.params}
     assert "nebius" in params["cloud"].help and "gpu-h100-sxm/1gpu-16vcpu-200gb" in params["instance_type"].help
     assert "NEBIUS_PROJECT_ID" in params["region"].help and "not used on nebius" in params["ssh_key_id"].help.lower() and "lambda, nebius and azure" in params["hours"].help

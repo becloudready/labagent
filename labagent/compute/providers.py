@@ -470,11 +470,13 @@ from .lambda_cloud import LambdaProvider  # noqa: E402  (after the names it impo
 from .nebius import NebiusProvider  # noqa: E402
 from .nebius_devlab import NebiusDevlabProvider  # noqa: E402
 from .runpod import RunpodProvider  # noqa: E402
+from .jarvislabs import JarvislabsProvider  # noqa: E402
 from .aws import AwsProvider  # noqa: E402
 from .azure import AzureProvider  # noqa: E402
 from .gcp import GcpProvider  # noqa: E402
 
 PROVIDERS: Dict[str, Callable[[], Provider]] = {"shadeform": ShadeformProvider, "lambda": LambdaProvider, "nebius": NebiusProvider, "nebius-devlab": NebiusDevlabProvider, "runpod": RunpodProvider,
+                                                "jarvislabs": JarvislabsProvider,
                                                 "aws": AwsProvider, "azure": AzureProvider, "gcp": GcpProvider}
 
 

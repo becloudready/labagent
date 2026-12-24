@@ -132,7 +132,7 @@ def test_the_old_compute_command_names_its_replacements(capsys):
 def test_the_library_answers_without_any_printing(api, capsys):
     got = compute.make("shadeform").offers(compute.OfferQuery(gpu_type="H100"))
     assert [o.vendor for o in got] == ["alpha", "beta"] and capsys.readouterr().out == ""
-    assert [c["id"] for c in compute.catalog()] == ["aws", "azure", "gcp", "lambda", "nebius", "nebius-devlab", "runpod", "shadeform"]
+    assert [c["id"] for c in compute.catalog()] == ["aws", "azure", "gcp", "jarvislabs", "lambda", "nebius", "nebius-devlab", "runpod", "shadeform"]
 
 
 def test_a_compute_error_is_a_step_error_so_kinds_show_it_unchanged():
