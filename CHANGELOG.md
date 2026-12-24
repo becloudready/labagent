@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `labagent instance delete --all` and `--expired`: delete every instance created from this machine, or only those whose `--ttl` has run out
+  (by at least `--grace`, default 10m), on any cloud. `--cloud` and `--cohort` narrow the selection. Without `--apply` it only lists what it
+  would delete; `--apply` asks first on a terminal and needs `--yes` without one (cron). Each instance goes through the same delete as
+  `delete NAME`; one failure does not stop the rest, and the exit code is 1 if any failed. Not offered over MCP: an agent still deletes one
+  named instance at a time. It sees only `~/.labagent/instances.json`, not instances made on another machine or in the console.
 - **Changed default:** `labagent instance create` on a VM cloud now rents the GPU VM and prints its ssh command, with nothing installed.
   JupyterLab is opt-in with `--app jupyter` (`app: jupyter` in an instance file or job). `--mode` and `--notebooks` apply only with it.
   Instance files and scripts that expect JupyterLab must add `app: jupyter`; the web console now sends it. Container clouds (RunPod,

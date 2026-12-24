@@ -3,6 +3,7 @@
     labagent instance create NAME --cloud shadeform --gpu H100 --ttl 2h                              (a GPU VM and its ssh command)
     labagent instance create NAME --cloud shadeform --gpu H100 --app jupyter --notebooks 7 --ttl 2h  (and 7 JupyterLabs)
     labagent instance list | show NAME | delete NAME | kinds
+    labagent instance delete --all | --expired [--cloud CLOUD] [--cohort NAME] [--apply]       (a dry run without --apply)
     labagent offer list --gpu H100 --gpus 8
     labagent cloud list
     labagent ssh-key list --cloud lambda | add --cloud all --name labagent
@@ -89,6 +90,22 @@ def _stored(name: str):
     return None, {}
 
 
+def _delete_target(name: str, given: Dict[str, Any], kind_id: Optional[str] = None):
+    """(kind, settings) for deleting `name`: what create saved, with anything given now on top. Raises ValueError for an unknown instance."""
+    from . import kinds
+    kind, saved = _stored(name)
+    if kind_id:
+        kind = kinds.get(kind_id)
+    if kind is None:
+        raise ValueError(f"no instance named {name!r} was created from this machine. If it was made elsewhere, say what it is: "
+                         f"labagent instance delete {name} --kind vm --cloud CLOUD")
+    if "instance_type" in given or "gpu" in given:
+        saved.pop("gpu", None)
+    if "hours" in given or "ttl" in given:
+        saved.pop("ttl", None)
+    return kind, {**saved, **given}
+
+
 def _instance_run(args) -> int:
     """create and delete: one instance, by name, through the step engine."""
     from . import instances, kinds, spec as spec_mod
@@ -106,18 +123,7 @@ def _instance_run(args) -> int:
             cohort = spec_mod.cohort_name(args.cohort, "--cohort") or spec["cohort"]
         else:
             name = args.name
-            kind, saved = _stored(name)
-            if args.kind:
-                kind = kinds.get(args.kind)
-            if kind is None:
-                raise ValueError(f"no instance named {name!r} was created from this machine. If it was made elsewhere, say what it is: "
-                                 f"labagent instance delete {name} --kind vm --cloud CLOUD")
-            given = _flags(args)
-            if "instance_type" in given or "gpu" in given:
-                saved.pop("gpu", None)
-            if "hours" in given or "ttl" in given:
-                saved.pop("ttl", None)
-            given = {**saved, **given}                         # what create saved, with anything given now on top
+            kind, given = _delete_target(name, _flags(args), args.kind)
             cohort = None
         ttl_minutes = instances.parse_ttl(given["ttl"]) if "ttl" in given else None
         params = _kind_params(kind, given)
@@ -164,6 +170,108 @@ def _instance_job(args) -> int:
         env = Envelope(command=args.verb).fail(f"{type(e).__name__}: {str(e)[:200]}")
     _emit(env, args.output or "-")
     return env.exit_code
+
+
+class _BulkLock:
+    """One `delete --all | --expired` at a time on this machine (two scheduled runs must not race on the same instances). No-op where fcntl is missing."""
+
+    def __init__(self, path: Path):
+        self.path, self.fh = path, None
+
+    def __enter__(self):
+        try:
+            import fcntl
+        except ImportError:                                 # Windows: no lock
+            return self
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.fh = open(self.path, "w", encoding="utf-8")
+        try:
+            fcntl.flock(self.fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            self.fh.close()
+            self.fh = None
+            raise RuntimeError(f"another labagent bulk delete is running (lock: {self.path}). Wait for it to finish")
+        return self
+
+    def __exit__(self, *exc):
+        if self.fh:
+            self.fh.close()                                 # closing the file releases the lock
+
+
+def _instance_delete_many(args) -> int:
+    """delete --all | --expired: every matching instance in instances.json, each through the same delete as `delete NAME`.
+    A dry run (a list, nothing deleted) unless --apply; --apply asks first on a terminal and needs --yes without one. A failure does not stop the rest."""
+    from . import instances
+    from .engine import run_steps
+    if args.name:
+        print("error: give an instance name or --all / --expired, not both", file=sys.stderr)
+        return 2
+    if args.param or args.kind:
+        print("error: --param and --kind are for one instance (delete NAME), not --all / --expired", file=sys.stderr)
+        return 2
+    try:
+        grace = instances.parse_ttl(args.grace) if args.expired else 0
+        chosen = instances.select(instances.rows(defaults=_defaults()), expired=args.expired, cloud=args.cloud, cohort=args.cohort,
+                                  grace_minutes=grace)
+    except instances.InstanceError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    names = [r["name"] for r in chosen]
+    doc: Dict[str, Any] = {"apply": bool(args.apply and not args.dry_run), "selected": names, "deleted": [], "failed": []}
+    as_doc = args.json or args.output is not None or not sys.stdout.isatty()
+
+    def done(code: int) -> int:
+        if as_doc:
+            _write(doc, args.output)
+        return code
+
+    narrowed = "".join(f" {k}={v}" for k, v in (("cloud", args.cloud), ("cohort", args.cohort)) if v)
+    what = ("expired instances (TTL over by at least " + args.grace + ")" if args.expired else "instances") + narrowed
+    if not chosen:
+        print(f"No {what} recorded on this machine. Nothing to delete.", file=sys.stderr)
+        return done(0)
+    print(f"{len(names)} {what}:", file=sys.stderr)
+    print(instances.table(chosen), file=sys.stderr)
+    if not args.apply or args.dry_run:
+        print(f"\nDry run: nothing was deleted. Delete these {len(names)}: run the same command with --apply", file=sys.stderr)
+        return done(0)
+    if not args.yes:
+        if not sys.stdin.isatty():
+            print("error: --apply with no terminal to ask on needs --yes as well", file=sys.stderr)
+            return done(2)
+        answer = input(f"\nDelete {len(names)} instance(s) and everything on them? This cannot be undone. Type yes: ")
+        if answer.strip().lower() != "yes":
+            print("Nothing was deleted.", file=sys.stderr)
+            return done(1)
+    log = (lambda m: print(f"  {m}", file=sys.stderr)) if args.verbose else None
+    try:
+        with _BulkLock(instances.path().parent / "bulk-delete.lock"):
+            for name in names:
+                try:
+                    kind, given = _delete_target(name, {})
+                    params = _kind_params(kind, given)
+                    print(f"deleting {name} ({kind.id}) ...", file=sys.stderr)
+                    env = run_steps(kind, "delete", name, params, log=log)
+                except Exception as e:  # one instance must not stop the rest; the class and a short message, never a traceback
+                    doc["failed"].append({"name": name, "error": f"{type(e).__name__}: {str(e)[:200]}"})
+                    print(f"  failed: {doc['failed'][-1]['error']}", file=sys.stderr)
+                    continue
+                if env.status == "ok":
+                    doc["deleted"].append(name)
+                    try:
+                        instances.forget(name)
+                    except (OSError, instances.InstanceError) as e:
+                        print(f"  warning: could not update {instances.path()}: {e}", file=sys.stderr)
+                    print("  deleted", file=sys.stderr)
+                else:
+                    doc["failed"].append({"name": name, "error": env.error or "failed"})
+                    print(f"  failed: {doc['failed'][-1]['error']}", file=sys.stderr)
+    except RuntimeError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return done(2)
+    print(f"\n{len(doc['deleted'])} deleted, {len(doc['failed'])} failed." +
+          (" Run the same command again to retry the failed ones." if doc["failed"] else ""), file=sys.stderr)
+    return done(1 if doc["failed"] else 0)
 
 
 def _defaults() -> Dict[str, Dict[str, Any]]:
@@ -292,7 +400,15 @@ def parser() -> argparse.ArgumentParser:
     d = iv.add_parser("delete", help="Delete an instance and everything on it. Cannot be undone")
     d.add_argument("name", nargs="?", help="The instance name (see: labagent instance list)")
     d.add_argument("--kind", help="Only for an instance not created from this machine: vm or container")
-    d.add_argument("--cloud", metavar="CLOUD", help="Only for an instance not created from this machine: where it runs")
+    d.add_argument("--cloud", metavar="CLOUD", help="With NAME: only for an instance not created from this machine, where it runs. "
+                                                    "With --all or --expired: only the instances on this cloud")
+    many = d.add_mutually_exclusive_group()
+    many.add_argument("--all", action="store_true", help="Every instance created from this machine (see: labagent instance list). A dry run unless --apply")
+    many.add_argument("--expired", action="store_true", help="Every instance created from this machine whose --ttl has run out (on any cloud). A dry run unless --apply")
+    d.add_argument("--cohort", metavar="NAME", help="With --all or --expired: only the instances created with this --cohort")
+    d.add_argument("--grace", metavar="DURATION", default="10m", help="With --expired: how long past its TTL an instance must be (default 10m)")
+    d.add_argument("--apply", action="store_true", help="With --all or --expired: really delete them (asks first on a terminal)")
+    d.add_argument("--yes", action="store_true", help="With --apply: do not ask. Needed when there is no terminal, e.g. from cron")
     _add_run_flags(d, "delete")
     ls = iv.add_parser("list", help="The instances created from this machine and not yet deleted (from ~/.labagent/instances.json)")
     ls.add_argument("--json", action="store_true", help="JSON instead of the table")
@@ -330,13 +446,20 @@ def main(argv=None) -> int:
         return _instance_show(args)
     if args.verb == "kinds":
         return _instance_kinds(args)
+    if args.verb == "delete" and not args.job:
+        if args.all or args.expired:
+            return _instance_delete_many(args)
+        unused = [f"--{k}" for k in ("cohort", "apply", "yes") if getattr(args, k)]
+        if unused:
+            print(f"error: {', '.join(unused)} only work with --all or --expired", file=sys.stderr)
+            return 2
     if args.job:
         if args.name or getattr(args, "file", None):
             print("error: --job carries the whole instance: give no name or -f with it", file=sys.stderr)
             return 2
         return _instance_job(args)
     if args.verb == "delete" and not args.name:
-        print("error: which instance? labagent instance delete NAME (see: labagent instance list)", file=sys.stderr)
+        print("error: which instance? labagent instance delete NAME, or --all / --expired (see: labagent instance list)", file=sys.stderr)
         return 2
     return _instance_run(args)
 
