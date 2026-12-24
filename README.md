@@ -1,6 +1,6 @@
 # labagent
 
-Launch a GPU on any cloud with one command.
+Launch a GPU Sanxbox on any cloud with one command.
 
 [![PyPI](https://img.shields.io/pypi/v/labagent)](https://pypi.org/project/labagent/)
 [![Python](https://img.shields.io/pypi/pyversions/labagent)](https://pypi.org/project/labagent/)
