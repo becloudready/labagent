@@ -23,7 +23,7 @@ Every table starts with whose answer it is: `Shadeform . GPU offers . on-demand,
 | `ssh-key list --cloud C` | SSH keys already in your account at `C`: id, name, whether it is the account default, and its SHA256 fingerprint. Never the key |
 | `ssh-key add --cloud C --name N [--file PATH]` | Makes an ed25519 key at `PATH` (default `~/.labagent/keys/labagent_ed25519`, the same file for every cloud, no passphrase, mode 0600) if the file does not exist, never overwrites one, and adds only its public half to the account. A key already there is reused. `--cloud all` does it for every cloud whose API key is set (others are skipped, and one failing does not stop the rest; exit 2 if any failed). Launches find the key by fingerprint, so the `ssh_key_id` it prints is optional |
 
-`--cloud` is required. `labagent cloud list` lists the values. A key comes from the cloud's environment variable (Shadeform: `SHADEFORM_API_KEY`, Lambda: `LAMBDA_API_KEY`, RunPod: `RUNPOD_API_KEY`, Nebius: `NEBIUS_IAM_TOKEN`, see Nebius below), then the cloud's section of `~/.labagent/credentials`, then, for Lambda and RunPod, the file `~/.labagent/keys/lambda_api_key` or `runpod_api_key` holding just the key. It is only ever sent to that cloud. A key file other users can read gets a warning: `chmod 600` it.
+`--cloud` is required. `labagent cloud list` lists the values. A key comes from the cloud's environment variable (Shadeform: `SHADEFORM_API_KEY`, Lambda: `LAMBDA_API_KEY`, RunPod: `RUNPOD_API_KEY`, JarvisLabs: `JL_API_KEY`, Nebius: `NEBIUS_IAM_TOKEN`, see Nebius below), then the cloud's section of `~/.labagent/credentials`, then, for Lambda, RunPod and JarvisLabs, the file `~/.labagent/keys/lambda_api_key`, `runpod_api_key` or `jarvislabs_api_key` holding just the key. It is only ever sent to that cloud. A key file other users can read gets a warning: `chmod 600` it.
 
 ## Nebius
 
@@ -71,6 +71,17 @@ Every table starts with whose answer it is: `Shadeform . GPU offers . on-demand,
 - **Verified live (2026-11-19):** the SSH key list and pod list responses, the catalog's 403 on a key without `catalog:read`, and the catalog offers. Creating a pod and the proxy URL (it answered on a real pod). **Not yet:** RunPod's own JupyterLab login with a `JUPYTER_PASSWORD` that labagent sets.
 
 For `--cloud all` the JSON is `compute.ssh-key-all/1`: `name`, `fingerprint`, `key_file`, `key_file_created`, and `clouds`, one row per cloud with `status` (`ok`, `skipped` or `failed`), `ssh_key_id`, `added_to_cloud` or `error`. `status` is `failed` (with `error` and exit 2) if the key could not be added somewhere.
+
+## JarvisLabs
+
+`--cloud jarvislabs` is JarvisLabs (jarvislabs.ai), GPU VMs and containers in India. The key is the one JarvisLabs's own `jl` CLI uses: `JL_API_KEY`, from https://jarvislabs.ai/settings/api-keys.
+
+- **Offers.** `labagent offer list --cloud jarvislabs` shows VMs (`kind=vm`) and containers (`kind=container`) in regions `IN1`, `IN2` and `IN3`, all under `--location asia-pacific`. The price is per GPU per hour from JarvisLabs, times the count: `--type H100x8` is eight H100s. Only on-demand prices; spot is not offered.
+- **Dollars only.** JarvisLabs prices an account in the currency it is billed in. An account billed in INR is refused with a message, rather than showing rupees as dollars. Use JarvisLabs's own `jl` CLI for that account.
+- **VMs only for launch.** `labagent instance create NAME --cloud jarvislabs --gpu H100` creates a JarvisLabs VM (100 GB disk, the SDK's minimum) and runs the `vm` kind on it. JarvisLabs containers come with JarvisLabs's own JupyterLab and login, which labagent cannot set, so the container kind does not use them.
+- **SSH keys live in the account.** A VM gets every key in the account; there is no per-VM key. Run `labagent ssh-key add --cloud jarvislabs --name labagent` once. A launch with no key in the account is refused before anything is rented.
+- **No automatic deletion and no tags.** A VM bills until `labagent instance delete`, which destroys it and its disk. `--ttl` only sets a planned end. labagent finds its own VM again by the exact name it gave it (`labagent-<instance>`, cut to 40 characters). `--cloud auto` does not pick JarvisLabs yet: name it.
+- **Where the calls come from.** JarvisLabs publishes an SDK rather than a REST reference. Every call is taken from its open-source SDK (github.com/jarvislabs-ai/jarvislabs, read 2026-12-23) and tested against a fake. **Verified live (2026-12-23):** the currency check, offers in IN1, IN2 and IN3, the SSH key list and the instance list. **Not yet:** creating and destroying a VM, and whether the `vm` kind's setup (Docker, the NVIDIA runtime, MIG) works on a JarvisLabs VM is unknown.
 
 ## AWS, Azure and Google Cloud
 

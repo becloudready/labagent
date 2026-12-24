@@ -149,6 +149,7 @@ class Provider:
     ssh_optional = False                    # has_ssh False but a key is installed when one is available (a Nebius Devlab)
     has_ssh = True                          # can you log in to what it rents? False: a container with only a web address (a Nebius Devlab)
     container_only = False                  # rents containers only: an instance that needs a VM (Docker, MIG) never asks it
+    launch_containers = True                # do its container offers launch with the container kind? False: listed only (JarvisLabs: its own Jupyter login)
     builtin_jupyter = False                 # can it start its own JupyterLab on a machine it creates (HostSpec.jupyter_password), reachable at web_url(host, 8888)?
     key_registry = True                     # does the account keep a list of SSH keys? False: the key is installed on each host when it is created
     auto_pick = True                        # may cloud=auto, and `offer list` with no --cloud, use it? False: only when named (AWS, Azure, Google: quota is per account)
@@ -470,11 +471,13 @@ from .lambda_cloud import LambdaProvider  # noqa: E402  (after the names it impo
 from .nebius import NebiusProvider  # noqa: E402
 from .nebius_devlab import NebiusDevlabProvider  # noqa: E402
 from .runpod import RunpodProvider  # noqa: E402
+from .jarvislabs import JarvislabsProvider  # noqa: E402
 from .aws import AwsProvider  # noqa: E402
 from .azure import AzureProvider  # noqa: E402
 from .gcp import GcpProvider  # noqa: E402
 
 PROVIDERS: Dict[str, Callable[[], Provider]] = {"shadeform": ShadeformProvider, "lambda": LambdaProvider, "nebius": NebiusProvider, "nebius-devlab": NebiusDevlabProvider, "runpod": RunpodProvider,
+                                                "jarvislabs": JarvislabsProvider,
                                                 "aws": AwsProvider, "azure": AzureProvider, "gcp": GcpProvider}
 
 
